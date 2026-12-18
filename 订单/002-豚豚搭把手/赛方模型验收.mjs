@@ -13,7 +13,7 @@ const env={SAIG_API_KEY:'unit-test-only'}
 const raw='器材室那把谱架帮我捎到排练厅，哦改下，给我放小剧场侧门。彩排前就行，买的时候三十五，辛苦你七个点。'
 const terms={item:'从器材室取谱架',place:'小剧场侧门',deadline:'彩排前',fee:7}
 const food={item:'从二食堂带份蒸饺',place:'三栋楼下',deadline:'45分钟内',fee:5}
-const requests=[]
+const requests=[],prompts=[]
 const realFetch=globalThis.fetch
 const format=(content,meta={id:'up-test-7',model:'qwen4-max'},finish_reason='stop',extra={})=>
   Response.json({...meta,choices:[{finish_reason,message:{role:'assistant',content,...extra}}]})
@@ -31,6 +31,7 @@ globalThis.fetch=async (url,init)=>{
   assert.deepEqual(body.messages.map(m=>m.role),['system','user'])
   const data=JSON.parse(body.messages[1].content)
   requests.push(data)
+  prompts.push(body.messages[0].content)
   return respond(data)
 }
 function fails(status){
@@ -108,6 +109,79 @@ try {
     {...speak.agent2,text:'主人已经确认接单'},{...speak.agent2,approve:true}]) {
     respond=()=>reply(bad)
     await assert.rejects(advise(profile,food,6,env),fails(502))
+  }
+  {
+    const appointments={preferences:{note:'独有欢唱排练',minFee:5,slots:[{start:'12:01',end:'12:24'}]}}
+    for(const firstFailure of [
+      ()=>new Response(null,{status:503}),()=>new Response(null,{status:408}),
+      ()=>{throw new TypeError('network')},()=>{throw new DOMException('timeout','AbortError')},
+      ()=>format('not-json'),()=>reply({...speak.agent2,fee:4}),
+      ()=>reply({...speak.agent2,text:'独有欢唱排练'}),()=>reply({...speak.agent2,text:'12:01有空'})
+    ]){
+      let calls=0,holds=0
+      respond=()=>++calls===1?firstFailure():reply(speak.agent2,'second-accepted')
+      const valid=await advise(profile,food,6,env,()=>{holds++},[],appointments)
+      assert.equal(valid.trace.requestId,'sha256:'+createHash('sha256').update('second-accepted').digest('hex').slice(0,16))
+      assert.equal(valid.text,speak.agent2.text)
+      assert.deepEqual([calls,holds],[2,1])
+      assert.match(prompts.at(-1),/私人日程/)
+      assert(!prompts.at(-1).includes('独有欢唱排练'))
+      assert.deepEqual(requests.at(-1),requests.at(-2))
+    }
+    for(const status of [302,400,401,403,422,429]){
+      let calls=0
+      respond=()=>{calls++;return new Response(null,{status})}
+      await assert.rejects(advise(profile,food,6,env),fails(status===429?429:502))
+      assert.equal(calls,1)
+    }
+    const baseline=requests.length
+    let denied=0
+    const gate=()=>{denied++;throw new ModelError(502,'锁冲突',true)}
+    await assert.rejects(advise(profile,food,6,env,gate),fails(502))
+    await assert.rejects(advise(profile,food,0,env,gate),fails(422))
+    await assert.rejects(advise(profile,food,6,{},gate),fails(503))
+    assert.equal(denied,1)
+    assert.equal(requests.length,baseline)
+    const poster={item:'从文印店带两张海报',place:'六栋南门',deadline:'90分钟内',fee:7}
+    const blue=createEngine(env)
+    blue.restoreState(null,['agent2','blue'],{owner:'agent2',now:Date.parse('2027-04-12T16:20:00+08:00')})
+    const incoming=[]
+    respond=data=>{
+      if(!data.profile)return reply(poster)
+      incoming.push(data)
+      return reply({text:incoming.length===1?'我通常11:30有空':'打印不太熟悉，能确认海报已经印好了吗？',fee:7,recommendation:'clarify'})
+    }
+    await blue.act({type:'parse',text:'从文印店带两张海报到六栋南门，90分钟内7积分',version:0},'agent2')
+    await blue.act({type:'publish',...poster,version:1},'agent2')
+    await blue.flush()
+    assert.equal(incoming.length,2)
+    assert.equal(incoming[0].profile.id,'blue')
+    assert.deepEqual(incoming[0].decision,{available:false,blocked:false,skilled:false})
+    assert(incoming[0].risks.includes('不在常用时段'))
+    assert(!/11:30|13:30|slots|exceptions/.test(JSON.stringify(incoming)))
+    assert.equal(blue.snapshot('agent2').inference.blue.source,'llm')
+    assert.deepEqual(blue.snapshot('agent2').messages.map(m=>m.type),['REQUEST','CONSULT'])
+    const held=[],pair=createEngine(env,kind=>held.push(kind))
+    pair.restoreState(null,online)
+    const attempts={agent2:0,agent3:0}
+    respond=data=>{
+      if(!data.profile)return reply(food)
+      const id=data.profile.id
+      attempts[id]++
+      if(id==='agent2'&&attempts[id]===2)return reply(speak.agent2,'only-success')
+      return reply({...speak[id],text:'主人已经确认接单'})
+    }
+    await pair.act({type:'parse',text:'请帮我取蒸饺',version:0},'blue')
+    await pair.act({type:'publish',...food,version:1},'blue')
+    await pair.flush()
+    const result=pair.snapshot('blue')
+    assert.deepEqual(attempts,{agent2:2,agent3:2})
+    assert.deepEqual(held,['parse','advise','advise'])
+    assert.deepEqual(result.messages.map(m=>m.type),['REQUEST','REQUEST','CONSULT'])
+    assert.equal(result.messages.at(-1).from,'agent2')
+    assert.equal(result.inference.agent3.source,'unavailable')
+    assert.equal(result.task.candidates.find(c=>c.id==='agent3').fee,null)
+    console.log('通过：瞬态故障与不安全建议最多重试一次，单次预占、无重复消息、无虚假建议，认证或限流错误不重试')
   }
   const locks=[]
   for(const [config,text] of [[env,'口令不是真实资料'],[{},raw]]){
