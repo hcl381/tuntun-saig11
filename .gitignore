@@ -1,0 +1,25 @@
+# 本机配置、服务凭据和测试输出
+.env
+.env.*
+.dev.vars
+.dev.vars.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.log
+*.har
+*.trace
+*.bundle
+*.zip
+.node_repl_history
+.local/
+.openai/
+.wrangler/
+node_modules/
+test-results/
+playwright-report/
+coverage/
+.DS_Store
+生产运行快照*.json

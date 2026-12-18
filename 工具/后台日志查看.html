@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>豚豚搭把手 · 后台运行日志</title>
+<style>
+:root{font:14px/1.5 system-ui,"Microsoft YaHei","PingFang SC",sans-serif;--ink:#142d4e;--muted:#5d718d;--line:#dfe7f2;--blue:#176ada;--mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}body,h1,h2,p,pre{margin:0}
+body{background:#f3f6fb;color:var(--ink);font-variant-numeric:tabular-nums}
+button,select{font:inherit;cursor:pointer;color:inherit}
+button:focus-visible,select:focus-visible,tr:focus-visible{outline:3px solid #64a9ff;outline-offset:-3px}
+svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.wrap{width:min(1352px,94%);margin:auto}
+.row,.brand,.upload,.tag,.stat,.icon,.tool,.filter,.split,.next,.hint,.metric,.status,.headnote,.route{display:flex;align-items:center}
+.split,.metric{justify-content:space-between}
+header{background:#112d50;color:white}
+header .wrap{height:70px}
+.brand{font-size:21px;font-weight:700;gap:8px;letter-spacing:.4px}
+.brand svg{width:46px;height:46px;stroke:none}
+.brand span{font-size:14px;font-weight:500;letter-spacing:.7px;border-left:1px solid #ffffff40;margin-left:12px;padding-left:19px;color:#c9d9ef}
+.headnote{gap:9px;font-size:13px;color:#d3e3f8}
+.upload{position:relative;gap:8px;background:#237cf2;border:1px solid #4898ff;color:#fff;font-weight:600;border-radius:9px;padding:9px 17px;margin-left:25px;white-space:nowrap;cursor:pointer}
+.upload:focus-within,.upload:hover{background:#126de8;box-shadow:0 0 0 3px #98bfff55}
+.upload input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.intro{padding:23px 0 19px;align-items:end}
+h1{font-size:27px;letter-spacing:.3px;line-height:1.4}
+.tag{margin-left:13px;background:#e1edff;color:#1760bd;font-size:12px;font-weight:600;border-radius:6px;padding:4px 9px;gap:5px}
+.tag svg{width:15px;height:15px}
+.hint{gap:7px;color:var(--muted);font-size:13px}
+.hint svg{width:16px;height:16px}
+.intro .hint{margin-top:7px}
+#period{font:14px/1.5 var(--mono);color:#48607d}
+.right{justify-content:flex-end}
+.panel{background:#fff;border:1px solid var(--line);box-shadow:0 3px 8px #25446904;border-radius:14px}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:19px 0;margin-bottom:19px}
+.stat{gap:15px;padding:0 25px}
+.stat+.stat{border-left:1px solid var(--line)}
+.stat .icon{width:44px;height:44px;flex:none;justify-content:center;border-radius:12px;background:#eaf3ff;color:#216eda}
+.icon svg{width:23px;height:23px}
+.stat:nth-child(2) .icon{background:#e3f8f1;color:#0e9473}
+.stat:nth-child(3) .icon{background:#f0edff;color:#7058d9}
+.stat:nth-child(4) .icon{background:#e5f6fa;color:#0b899e}
+.stat p{font-size:13px;color:var(--muted)}
+.stat strong{font:700 29px/1.3 system-ui,sans-serif;letter-spacing:-.6px}
+.stat small{font-size:14px;color:#617795;padding-left:6px}
+.layout{display:grid;grid-template-columns:minmax(0,2.08fr) minmax(365px,1fr);gap:18px;align-items:stretch}
+h2{font-size:17px;font-weight:650}
+.tool{justify-content:space-between;min-height:65px;padding:13px 21px;gap:10px}
+.tool h2{white-space:nowrap}
+.count{background:#f1f5fc;color:#526984;border-radius:6px;padding:2px 8px;font:600 13px/1.5 var(--mono);margin-left:9px}
+.filter{gap:10px;font-size:13px;color:var(--muted)}
+select,.next{border:1px solid #d4dfed;border-radius:7px;padding:7px 12px;color:#29476b;background:white}
+select{max-width:240px;min-width:176px}
+select:disabled{opacity:.7;cursor:default}
+.scroll{overflow:auto}
+table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:left}
+td,th{padding:0 10px;border-block:1px solid #e8edf5}
+th{background:#f7f9fc;color:#5b708b;font-weight:550;font-size:13px;height:39px}
+th:first-child,td:first-child{padding-left:21px}
+td{height:clamp(44px,5.45vh,58px);font-family:var(--mono);font-size:14px;color:#304968}
+td:nth-child(4),td:nth-child(5),th:nth-child(4),th:nth-child(5){text-align:right}
+td:nth-child(6),th:nth-child(6){padding-left:28px}
+td:last-child{width:30px;padding-right:14px;color:transparent}
+td:last-child svg{display:block}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:#f7faff}
+tr[aria-selected=true]{background:#eaf4ff!important;box-shadow:inset 3px 0 #1f7af0}
+tr[aria-selected=true] td:first-child,tr[aria-selected=true] td:last-child{color:var(--blue)}
+.route{gap:10px;color:#152e50;font-weight:550}
+.route span{max-width:clamp(135px,14vw,245px);overflow:hidden;text-overflow:ellipsis}
+.method{display:inline-block;background:#e2edff;color:#1a66c7;border-radius:5px;padding:4px 5px;min-width:46px;text-align:center;font:700 12px/1.1 var(--mono)}
+.method.get{color:#087363;background:#daf6ec}
+.status{gap:7px}
+.status:before{content:"";border-radius:50%;width:7px;height:7px;background:#8294ac}
+.status.good:before{background:#11ad86}.status.bad:before{background:#dc7142}
+.outcome{font:600 13px var(--mono);color:#9e4a2c}
+.outcome.good{color:#087b60}
+.paging{padding:10px 20px;min-height:54px;font-size:13px;color:var(--muted)}
+.paging .row{gap:12px}
+.next{padding:5px;justify-content:center}
+.next svg{width:17px;height:17px}
+.next:disabled{opacity:.4;cursor:default}
+#empty{padding:76px 15px;text-align:center;color:var(--muted)}
+#empty b{font-size:16px;display:block;color:var(--ink);margin:10px 0}
+#empty svg{width:37px;height:37px;color:#669dea}
+aside{min-width:0;display:flex;flex-direction:column}
+aside .tool{border-bottom:1px solid var(--line)}
+aside .tool .hint{font-size:12px}
+.detail{padding:20px;flex:1;display:flex;flex-direction:column}
+#subject{font:600 17px/1.45 var(--mono);gap:10px;overflow-wrap:anywhere}
+#subject .method{font-size:13px;padding:5px 8px;flex:none}
+#timestamp{margin:8px 0 17px}
+.raw{background:#112945;border-radius:10px;overflow:hidden;color:#bed0e6;flex:1}
+.raw .split{padding:12px 16px;border-bottom:1px solid #30435b;color:#d8e7fb;font-weight:550;font-size:13px}
+.raw .row{gap:8px}.raw .row svg{color:#82b6ff}
+#payload{font:14px/1.97 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;padding:14px 16px;color:#d0dcf0}
+.key{color:#99caff}.num{color:#ffcf86}.str{color:#8ce2c6}
+.note{font-size:12px;color:#61768f;margin-top:14px}
+footer{padding:14px 0 10px;gap:8px;color:#6b7f99;font-size:12px}
+footer .hint{font-size:12px}
+[hidden]{display:none!important}
+@media(max-width:1100px){.layout{grid-template-columns:1fr}td{height:44px}.stat{padding:0 15px;gap:10px}.stat .icon{display:none}}
+@media(max-width:700px){header .wrap{height:62px}.brand{font-size:17px}.brand svg{width:38px}.headnote,.brand span{display:none}.upload{font-size:13px;padding:8px 12px;margin-left:0}.intro,footer{align-items:start;flex-direction:column;gap:10px}.right{justify-content:flex-start}.stats{grid-template-columns:1fr 1fr;gap:13px}.stat:nth-child(3){border:0}.tool{padding:11px 12px}.filter{gap:5px}.filter span{display:none}select{min-width:120px;max-width:145px}.paging{padding:10px}.panel{min-width:0}#period{font-size:13px}}
+</style>
+</head>
+<body>
+<svg style="display:none" aria-hidden="true"><defs>
+<symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3M12 15v2"/></symbol>
+<symbol id="file" viewBox="0 0 24 24"><path d="M5 3h9l5 5v13H5zM14 3v6h5M8 15h8M12 12v6"/></symbol>
+<symbol id="layers" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8ZM2 12l10 5 10-5M2 16l10 5 10-5"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+<symbol id="time" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol>
+<symbol id="cpu" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M8 2v3m4-3v3m4-3v3M8 19v3m4-3v3m4-3v3M2 8h3m-3 4h3m-3 4h3M19 8h3m-3 4h3m-3 4h3"/></symbol>
+<symbol id="route" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h1m-1 10h1"/></symbol>
+<symbol id="next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+<symbol id="code" viewBox="0 0 24 24"><path d="m8 6-6 6 6 6M16 6l6 6-6 6M14 3l-4 18"/></symbol>
+<symbol id="local" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+</defs></svg>
+<header><div class="wrap split">
+ <div class="brand">
+ <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#4db6ff" d="M4 28Q6 13 20 10Q25 4 32 6L30 10Q40 11 44 20Q45 23 40 23L35 22Q26 23 21 30Q16 37 11 36L12 43Q6 42 6 37Q2 38 0 34Q1 31 5 32Z"/><path fill="#dbf5ff" d="M6 32Q13 16 29 20L40 23Q28 22 21 30Q13 39 6 32Z"/><path fill="#2288ef" d="M20 23Q15 24 12 32Q17 33 23 27Z"/><circle cx="34" cy="16" r="2.1" fill="#122e52"/><path d="M37 20q3 2 5 1" stroke="#1b4672" stroke-width="1.3"/></svg>
+ 豚豚搭把手<span>本地运维工具</span></div>
+ <div class="row"><span class="headnote"><svg><use href="#lock"/></svg>只读查看 · 文件不上传</span>
+ <label class="upload"><svg><use href="#file"/></svg>导入 JSON<input type="file" id="logFile" accept=".json,application/json" aria-label="导入 JSON 日志"></label></div>
+</div></header>
+<main class="wrap">
+ <div class="split intro">
+  <div><div class="row"><h1>后台运行日志</h1><span class="tag">脱敏快照</span></div><p class="hint"><svg><use href="#route"/></svg>来源为 Sites 生产环境 Worker</p></div>
+  <div><div class="hint right"><svg><use href="#time"/></svg>快照时间范围 · 北京时间</div><p id="period">—</p></div>
+ </div>
+ <div class="stats panel">
+  <div class="stat"><span class="icon"><svg><use href="#layers"/></svg></span><div><p>当前筛选请求数</p><strong id="total">—</strong><small>条</small></div></div>
+  <div class="stat"><span class="icon"><svg><use href="#check"/></svg></span><div><p>HTTP 2xx 响应</p><strong id="success">—</strong><small>条</small></div></div>
+  <div class="stat"><span class="icon"><svg><use href="#time"/></svg></span><div><p>平均耗时</p><strong id="wall">—</strong><small>ms</small></div></div>
+  <div class="stat"><span class="icon"><svg><use href="#cpu"/></svg></span><div><p>平均 CPU 时间</p><strong id="cpuAvg">—</strong><small>ms</small></div></div>
+ </div>
+ <section class="layout">
+  <div class="panel">
+   <div class="tool"><div class="row"><h2>请求记录</h2><span id="count" class="count">—</span></div>
+    <label class="filter"><span>请求路径</span><select id="pathFilter" disabled><option value="">全部路径</option></select></label>
+   </div>
+   <div class="scroll"><table><thead><tr><th>北京时间 ↓</th><th>请求</th><th>HTTP</th><th>耗时 (ms)</th><th>CPU (ms)</th><th>结果</th><th></th></tr></thead><tbody id="logRows"></tbody></table></div>
+   <div id="empty" role="status"><svg><use href="#file"/></svg><b>导入脱敏日志文件</b><p>选择本地 JSON 数组，查看其中的 Worker 请求。</p></div>
+   <div class="split paging" id="pager" hidden><span id="pageInfo"></span><div class="row"><button class="next" id="prev" aria-label="上一页"><svg style="transform:rotate(180deg)"><use href="#next"/></svg></button><span id="pages"></span><button class="next" id="nextPage" aria-label="下一页"><svg><use href="#next"/></svg></button></div></div>
+  </div>
+  <aside class="panel">
+   <div class="tool"><h2>请求详情</h2><span class="hint"><svg><use href="#lock"/></svg>只读</span></div>
+   <div class="detail">
+    <div id="subject" class="row">尚未选择记录</div>
+    <p class="hint" id="timestamp">点击左侧请求行查看详情</p>
+    <div class="raw"><div class="split"><div class="row"><svg><use href="#code"/></svg>脱敏 JSON</div><span>UTC</span></div><pre id="payload">等待导入</pre></div>
+    <p class="note">保留原始 UTC 时间与请求指标，仅显示 7 个指定字段。</p>
+   </div>
+  </aside>
+ </section>
+ <footer class="split"><span class="hint"><svg><use href="#local"/></svg>本地导入 · 统计仅限当前筛选记录，不代表全部流量。</span><span id="foot">平均值按各字段有效记录计算</span></footer>
+</main>
+<script>
+'use strict'
+const $=id=>document.getElementById(id)
+const fields=['time','method','path','status','outcome','wallMs','cpuMs']
+let logs=[],rows=[],page=0,selected=0,operation=0
+const size=8
+const stamp=t=>new Date(Date.parse(t)+8*3600000).toISOString().slice(0,23).replace('T',' ')
+const text=(id,value)=>{$(id).textContent=value}
+const number=n=>n==null?'—':n.toLocaleString('zh-CN',{maximumFractionDigits:3})
+function safeEntry(row){
+ if(!row||Array.isArray(row)||typeof row!=='object')return null
+ const {time,method,path,status,outcome,wallMs,cpuMs}=row
+ if(typeof time!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(time)||!Number.isFinite(Date.parse(time)))return null
+ if(typeof method!=='string'||!(/^[A-Z]{2,12}$/.test(method)))return null
+ if(typeof path!=='string'||!/^\/[a-zA-Z0-9/_~.%-]{0,180}$/.test(path)||/[A-Za-z0-9_-]{24}/.test(path))return null
+ if(status!==null&&(!Number.isInteger(status)||status<100||status>599))return null
+ if(outcome!==null&&(typeof outcome!=='string'||!/^[a-zA-Z_ -]{1,40}$/.test(outcome)))return null
+ for(const n of [wallMs,cpuMs])if(n!==null&&(!Number.isFinite(n)||n<0))return null
+ return {time,method,path,status,outcome,wallMs,cpuMs}
+}
+function avg(key){
+ const values=rows.map(r=>r[key]).filter(Number.isFinite)
+ return values.length?number(Math.round(values.reduce((a,b)=>a+b,0)/values.length*100)/100):'—'
+}
+function method(r){
+ const b=document.createElement('b')
+ b.className='method'+(r.method==='GET'?' get':'')
+ b.textContent=r.method
+ return b
+}
+function detail(r){
+ if(!r){
+  text('subject','尚未选择记录');text('timestamp','点击左侧请求行查看详情');text('payload','等待导入');return
+ }
+ $('subject').replaceChildren(method(r),document.createTextNode(r.path))
+ text('timestamp',stamp(r.time)+' · 北京时间')
+ const pre=$('payload')
+ const add=(cls,v)=>{const el=document.createElement('span');el.className=cls;el.textContent=v;pre.append(el)}
+ pre.textContent='{\n'
+ fields.forEach((k,i)=>{
+  pre.append('  ');add('key',JSON.stringify(k));pre.append(': ')
+  add(typeof r[k]==='string'?'str':'num',JSON.stringify(r[k]))
+  pre.append(i===fields.length-1?'\n':',\n')
+ })
+ pre.append('}')
+}
+function showPage(){
+ const body=$('logRows')
+ body.replaceChildren()
+ const from=page*size,end=Math.min(from+size,rows.length)
+ $('pager').hidden=!rows.length
+ $('empty').hidden=!!rows.length
+ $('prev').disabled=!page;$('nextPage').disabled=end>=rows.length
+ text('pageInfo','第 '+(from+1)+'–'+end+' 条，共 '+rows.length+' 条')
+ text('pages',(page+1)+' / '+Math.ceil(rows.length/size))
+ rows.slice(from,end).forEach((r,i)=>{
+  const tr=body.insertRow()
+  tr.tabIndex=0
+  tr.title=r.time+' '+r.method+' '+r.path
+  const cell=()=>tr.insertCell()
+  const time=stamp(r.time)
+  cell().textContent=time.slice(11)
+  const req=document.createElement('div');req.className='route'
+  const path=document.createElement('span');path.textContent=r.path
+  req.append(method(r),path);cell().append(req)
+  const status=document.createElement('span')
+  status.className='status'+(r.status>=400?' bad':r.status>=200&&r.status<300?' good':'')
+  status.textContent=r.status??'—';cell().append(status)
+  cell().textContent=number(r.wallMs);cell().textContent=number(r.cpuMs)
+  const outcome=document.createElement('span')
+  outcome.className='outcome'+(r.outcome==='ok'?' good':'')
+  outcome.textContent=r.outcome??'—';cell().append(outcome)
+  cell().innerHTML='<svg><use href="#next"/></svg>'
+  const choose=()=>{
+   selected=from+i
+   for(const item of body.rows)item.setAttribute('aria-selected',String(item===tr))
+   detail(r)
+  }
+  tr.onclick=choose
+  tr.onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();choose()}}
+  tr.setAttribute('aria-selected',String(selected===from+i))
+ })
+ detail(rows[selected])
+}
+function filter(){
+ const key=$('pathFilter').value
+ rows=key?logs.filter(r=>r.path===key):logs
+ selected=page=0
+ text('count',rows.length)
+ text('total',logs.length?number(rows.length):'—')
+ text('success',logs.length?number(rows.filter(r=>r.status>=200&&r.status<300).length):'—')
+ text('wall',avg('wallMs'));text('cpuAvg',avg('cpuMs'))
+ showPage()
+}
+function apply(entries,message=''){
+ logs=entries.sort((a,b)=>Date.parse(b.time)-Date.parse(a.time))
+ $('pathFilter').replaceChildren(new Option('全部路径',''))
+ for(const path of [...new Set(logs.map(r=>r.path))].sort())$('pathFilter').add(new Option(path,path))
+ $('pathFilter').disabled=!logs.length
+ const start=logs.length?stamp(logs.at(-1).time):'',end=logs.length?stamp(logs[0].time):''
+ text('period',logs.length?start.slice(0,19)+' — '+end.slice(start.slice(0,10)===end.slice(0,10)?11:0,19):'—')
+ text('foot',message||'平均值按各字段有效记录计算')
+ if(!logs.length)text('empty',message||'文件中没有可显示的记录')
+ filter()
+}
+$('logFile').onchange=async ev=>{
+ const file=ev.target.files[0]
+ if(!file)return
+ const seq=++operation
+ ev.target.value=''
+ try{
+  const content=JSON.parse(await file.text())
+  if(seq!==operation)return
+  if(!Array.isArray(content))throw Error()
+  const entries=content.map(safeEntry).filter(Boolean)
+  const skipped=content.length-entries.length
+  apply(entries,skipped?'已忽略 '+skipped+' 条缺字段或格式不符合要求的记录':'')
+ }catch{if(seq===operation)apply([],'无法读取文件，请选择符合格式的脱敏 JSON 数组。')}
+}
+$('pathFilter').onchange=filter
+$('prev').onclick=()=>{if(page>0){selected=--page*size;showPage()}}
+$('nextPage').onclick=()=>{if((page+1)*size<rows.length){selected=++page*size;showPage()}}
+</script>
+</body>
+</html>
