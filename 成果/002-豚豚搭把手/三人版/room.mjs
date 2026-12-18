@@ -1,11 +1,11 @@
-// Worker 入口已校验同源、HTTP 方法和 Content-Type。房间只保存访问凭据。每一单有独立的 R2 对象和版本锁。
-// 身份票据由房间私钥签名。心跳只更新自己的租约，不会改动订单的 ETag。
+// 校园账号和会话由 D1 处理，每笔订单和自己的版本锁共用一个 R2 对象。
+import {campus} from './campus.mjs'
 export async function room(request,env,ctx,createEngine) {
   const bucket=env.BUCKET
   const path=new URL(request.url).pathname
   const post=request.method==='POST'
-  const prefix='tuntun/v1/'
-  const lifetime=86400000, leaseMs=45000, lockMs=60000
+  const prefix='tuntun/v6/'
+  const lockMs=60000
   const hex=bytes=>Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('')
   const random=(n=32)=>hex(crypto.getRandomValues(new Uint8Array(n)))
   const bytes=s=>new TextEncoder().encode(s)
@@ -13,7 +13,6 @@ export async function room(request,env,ctx,createEngine) {
   const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}})
   const fail=(status,message)=>{throw Object.assign(new Error(message),{status})}
   const conflict=()=>fail(409,'订单正在处理或已更新，请核对最新状态后再操作')
-  const unauthorized=()=>fail(401,'登录信息无效，请重新进入房间')
   async function body(){
     const reader=request.body?.getReader()
     if(!reader)fail(400,'请提交 JSON 数据')
@@ -43,96 +42,45 @@ export async function room(request,env,ctx,createEngine) {
       }
     }
   }
-  async function count(key,add,limit,msg){
-    for(let i=0;i<5;i++){
-      const prev=await bucket.get(key)
-      const value=(prev?await prev.json():0)+add
-      if(value>limit)fail(429,msg)
-      if(await write(key,value,prev))return
-    }
-    fail(429,'服务繁忙，请稍后重试')
-  }
   try{
-    if(!bucket||typeof createEngine!=='function')fail(503,'房间服务尚未就绪')
+    if(!bucket||typeof createEngine!=='function')fail(503,'校园服务尚未就绪')
     const command=request.method+' '+path
-    if(!['POST /api/room','POST /api/login','POST /api/action','POST /api/presence','GET /api/status','GET /api/state'].includes(command)){
+    if(!['POST /api/login','POST /api/logout','POST /api/action','POST /api/presence','GET /api/status',
+        'GET /api/state','POST /api/preferences','POST /api/preferences/parse'].includes(command)){
       fail(404,'接口或方法无效')
     }
     const data=post?await body():{}
-    const auth=request.headers.get('authorization')
-    if(path==='/api/status'&&!auth){
-      const demo=createEngine(env)
-      return reply({transport:'poll',model:demo.status(),people:demo.snapshot(null).people,online:[]})
-    }
-    if(path==='/api/room'){
-      const ip=request.headers.get('CF-Connecting-IP')
-      const period=Math.floor(Date.now()/600000)
-      if(ip)await count(prefix+'create/'+period+'/'+await hash(period+':'+ip),1,24,'创建房间过于频繁，请稍后再试')
-      const id=random(16),master=random(),invite=random(),expiresAt=Date.now()+lifetime
-      const record={expiresAt,master:await hash(master),invite:await hash(invite),secret:random()}
-      if(!await write(prefix+'room/'+id,record))conflict()
-      return reply({room:id,master,invite,expiresAt})
-    }
-    const login=path==='/api/login'
-    const ticket=auth?.match(/^Bearer ([a-f0-9]{32})_(blue|agent(?:[1-9]|1[0-9]|2[0-3]))_([a-f0-9]{32})_([a-f0-9]{64})$/)
-    if(!login&&!ticket)unauthorized()
-    const id=login?data.room:ticket[1]
-    if(typeof id!=='string'||!/^[a-f0-9]{32}$/.test(id))unauthorized()
-    const key=prefix+'room/'+id
-    const previous=await bucket.get(key)
-    if(!previous)unauthorized()
-    const record=await previous.json()
-    if(Date.now()>=record.expiresAt)fail(410,'房间已满 24 小时，请创建新房间')
-    const signingKey=await crypto.subtle.importKey('raw',bytes(record.secret),{name:'HMAC',hash:'SHA-256'},false,['sign','verify'])
-    if(login){
-      const sites=new Map([['blue','blue'],['mint','agent2'],['peach','agent3']])
-      if(data.as!==undefined&&(data.site!=='mint'||typeof data.as!=='string'||!/^agent(?:[1-9]|1[0-9]|2[0-3])$/.test(data.as)))fail(400,'请选择有效的帮手身份')
-      const me=data.as||sites.get(data.site)
-      if(!me)fail(400,'请选择有效的入口')
-      if(typeof data.key!=='string'||!/^[a-f0-9]{64}$/.test(data.key))unauthorized()
-      const digest=await hash(data.key)
-      if(digest!==record.master&&digest!==record.invite)unauthorized()
-      if(digest!==record.master&&me==='blue')fail(403,'邀请链接不能登录小满')
-      const payload=id+'_'+me+'_'+random(16)
-      const signature=await crypto.subtle.sign('HMAC',signingKey,bytes(payload))
-      return reply({me,token:payload+'_'+hex(new Uint8Array(signature)),expiresAt:record.expiresAt})
-    }
-    const [, ,me,nonce,sig]=ticket
-    const signature=Uint8Array.from(sig.match(/../g),s=>parseInt(s,16))
-    if(!await crypto.subtle.verify('HMAC',signingKey,signature,bytes(id+'_'+me+'_'+nonce)))unauthorized()
+    const session=await campus({request,env,data,catalog:createEngine(env),reply,fail,hash,random})
+    if(session.response)return session.response
+    const {id,me,status,preferences,now,verify,withHelper}=session
+    const {online}=status
     const pulse=path==='/api/presence'
-    if(pulse&&(Object.keys(data).some(k=>k!=='leave')||('leave' in data&&typeof data.leave!=='boolean')))fail(400,'在线状态参数错误')
-    const leasePrefix=prefix+'live/'+id+'/'
-    const leaseKey=leasePrefix+me+'_'+nonce
-    const {objects,truncated}=await bucket.list({prefix:leasePrefix})
-    const active=new Map()
-    for(const {key:name,uploaded} of objects){
-      const time=+new Date(uploaded)
-      if(time+leaseMs>Date.now())active.set(name,time)
-    }
-    // 只统计有效租约。不能按旧 list 的结果删除刚续期的会话。
-    if(pulse){
-      if(data.leave){
-        await bucket.delete(leaseKey)
-        active.delete(leaseKey)
-      }else if(!active.has(leaseKey)||active.get(leaseKey)+15000<Date.now()){
-        if(!active.has(leaseKey)&&(active.size>=96||truncated))fail(429,'在线窗口过多，请稍后再试')
-        await bucket.put(leaseKey,'1')
-        active.set(leaseKey,Date.now())
-      }
-    }
-    const online=[...new Set([...active.keys()].map(k=>k.slice(leasePrefix.length).split('_')[0]))].sort()
-    const catalog=createEngine(env)
-    const {people,landmarks}=catalog.snapshot(null)
-    const status={model:catalog.status(),transport:'poll',online,expiresAt:record.expiresAt,people,landmarks}
-    if(path==='/api/status')return reply(status)
-
     const orderPrefix=prefix+'orders/'+id+'/'
     const action=path==='/api/action'
     const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
     if(action&&(typeof data.orderId!=='string'||!uuid.test(data.orderId)||typeof data.type!=='string'||
         !Number.isSafeInteger(data.version)||data.version<0))fail(400,'请提供有效的订单编号、操作和版本')
-    const occupied=['agreed','reconfirm','delivered']
+    const occupied=['agreed','reconfirm','picked','delivered']
+    const caches=room.caches??=new WeakMap()
+    if(!caches.has(bucket))caches.set(bucket,new Map())
+    const cache=caches.get(bucket)
+    function minimal(t){
+      const {helper,deadline,status,deadlineAt,earliestAt,anchorAt,createdAt,timeKind,distance,duration,pickupId,dropoffId}=t
+      return {helper,deadline,status,deadlineAt,earliestAt,anchorAt,createdAt,timeKind,distance,duration,pickupId,dropoffId}
+    }
+    async function readEntry(row){
+      // 只缓存解析后的数据，绝不跨请求保留 R2 流。强一致列表的 ETag 变化时重新读取。
+      const recent=cache.get(row.key)
+      if(recent&&recent.object.etag===row.etag)return recent
+      const object=await bucket.get(row.key)
+      if(!object)conflict()
+      const entry={order:await object.json(),object:{etag:object.etag}}
+      if(object.etag&&(object.size??0)<65536){
+        cache.set(row.key,entry)
+        if(cache.size>96)cache.delete(cache.keys().next().value)
+      }
+      return entry
+    }
     const open=o=>o.lock?.until>Date.now()
     function visible(o){
       const t=o.state?.task
@@ -155,36 +103,44 @@ export async function room(request,env,ctx,createEngine) {
         if(meta?.revision){
           const mine=meta.audience.split(',').includes(me)
           if(mine)revision+=Number(meta.revision)
-          const needed=changing&&(orderId===data.orderId||occupied.includes(meta.stage)||pulse&&meta.stage==='matching')
-          if(!needed&&(!mine||meta.stage==='deleted'))return
+          const target=changing&&orderId===data.orderId
+          if(!target&&(!mine||meta.stage==='deleted')){
+            // 仅在后台取帮手工作量，不拉取其他同学的条款或聊天。
+            if(meta.work){
+              entries.set(orderId,{summary:true,order:{state:{task:JSON.parse(decodeURIComponent(meta.work))}}})
+              return
+            }
+            if(changing&&pulse&&meta.stage==='matching'&&meta.full!=='1'){
+              // 不一次性打开全校未满员的订单。真正可能补邀的按需读取，找到一笔即停止。
+              const asked=meta.asked?.split(',')||[]
+              if((!meta.until||Number(meta.until)>now)&&online.some(p=>!asked.includes(p)&&status.availability[p]==='available'))
+                entries.set(orderId,{deferred:row})
+              return
+            }
+            if(!occupied.includes(meta.stage))return
+          }
         }
-        const object=await bucket.get(row.key)
-        if(!object)conflict()
-        const order=await object.json()
+        const {order,object}=await readEntry(row)
         if(!meta?.revision&&visible(order).includes(me))revision+=order.revision
         entries.set(orderId,{order,object})
       }))
-      // V4 单保留原 ID/版本，第一次变更才落到独立键。墓碑也优先于旧记录。
-      const legacy=record.state?.task
-      if(legacy&&!rows.some(r=>r.key===orderPrefix+legacy.id)){
-        const order={owner:legacy.owner||'blue',state:record.state,revision:record.state.version,lock:record.lock}
-        entries.set(legacy.id,{order,object:null})
-        if(visible(order).includes(me))revision+=order.revision
-      }
       return {entries,revision}
     }
     function workload(entries,except){
       const busy={}
       for(const [orderId,{order}] of entries){
-        const t=order.state?.task
+        const t=order?.state?.task
         if(orderId===except||!t?.helper||!occupied.includes(t.status))continue
         const tasks=busy[t.helper]??=[]
-        if(tasks.length<12)tasks.push({deadline:t.deadline,status:t.status})
+        const {helper,...work}=minimal(t)
+        tasks.push(work)
       }
+      for(const [id,tasks] of Object.entries(busy))busy[id]=tasks.sort((a,b)=>
+        Number(a.status==='delivered')-Number(b.status==='delivered')||(a.deadlineAt??Infinity)-(b.deadlineAt??Infinity)).slice(0,12)
       return busy
     }
     function checkExpiry(){
-      if(Date.now()>=record.expiresAt)fail(410,'房间已过期')
+      if(Date.now()>=status.expiresAt)fail(401,'登录已失效，请重新登录')
     }
     async function change(orderId,entries){
       const entry=entries.get(orderId)
@@ -200,9 +156,17 @@ export async function room(request,env,ctx,createEngine) {
       const orderKey=orderPrefix+orderId
       async function save(changes){
         checkExpiry()
+        if(changes.state)await verify()
         const next={...order,...changes,revision:order.revision+1}
         const stage=next.deleted?'deleted':next.state?.task?.status||'creating'
         const metadata={revision:String(next.revision),audience:visible(next).join(','),stage}
+        const t=next.state?.task
+        if(t?.helper&&occupied.includes(stage))metadata.work=encodeURIComponent(JSON.stringify(minimal(t)))
+        if(stage==='matching'){
+          if(t.candidates.filter(c=>['pending','offered'].includes(c.status)).length>=(t.rematching?1:3))metadata.full='1'
+          if(t.deadlineAt)metadata.until=String(t.deadlineAt)
+          metadata.asked=[owner,...t.candidates.filter(c=>!t.rematching||!['closed','filtered'].includes(c.status)).map(c=>c.id)].join(',')
+        }
         const result=await write(orderKey,next,object,metadata)
         if(!result)conflict()
         object=result
@@ -215,7 +179,7 @@ export async function room(request,env,ctx,createEngine) {
           .then(()=>{claimed=true}).catch(error=>{blocked=error;throw error})
       }
       const engine=createEngine(env,beforeModel)
-      engine.restoreState(state,online,{id:orderId,owner,busy:workload(entries,orderId)})
+      engine.restoreState(state,online,{id:orderId,owner,busy:workload(entries,orderId),preferences,now})
       try{
         if(pulse)engine.presence(online,()=>{})
         else await engine.act(data,me,()=>{})
@@ -229,18 +193,33 @@ export async function room(request,env,ctx,createEngine) {
         return true
       }catch(error){
         // 仅凭自己持有的 ETag 释放锁，不覆盖超时后其他请求的新结果。
-        if(claimed&&Date.now()<record.expiresAt)await save({lock:null}).catch(()=>{})
+        if(claimed&&Date.now()<status.expiresAt)await save({lock:null}).catch(()=>{})
         throw error
       }
     }
     const invite=pulse&&!data.leave
     let index=await listOrders(action||invite)
     if(action){
-      await change(data.orderId,index.entries)
+      const current=index.entries.get(data.orderId)?.order
+      const task=current?.state?.task
+      let actor
+      if(task&&visible(current).includes(me)){
+        if(['accept','counter','offer'].includes(data.type)&&task.candidates.some(c=>c.id===data.id))actor=data.id
+        if(['approve','revise'].includes(data.type))actor=task.helper
+      }
+      if(actor){
+        await withHelper(actor,async()=>{
+          // 等到拿到帮手租约才读最新工作量，防止两张单分别读到同一个剩余名额。
+          const fresh=await listOrders(true)
+          await change(data.orderId,fresh.entries)
+        })
+      }else await change(data.orderId,index.entries)
       index=await listOrders(false)
     }else if(invite){
       // 同一心跳最多补邀一单，下一轮继续。跳过已在模型处理中的单，不重复提交。
-      for(const [orderId,{order}] of index.entries){
+      for(const [orderId,entry] of index.entries){
+        if(entry.deferred)Object.assign(entry,await readEntry(entry.deferred))
+        const {order}=entry
         if(open(order)||order.state?.task?.status!=='matching')continue
         try{
           if(!await change(orderId,index.entries))continue
@@ -253,17 +232,17 @@ export async function room(request,env,ctx,createEngine) {
     }
     checkExpiry()
     const orders=[]
-    for(const [orderId,{order}] of index.entries){
-      if(!order.state?.task||!visible(order).includes(me))continue
+    for(const [orderId,{order,summary}] of index.entries){
+      if(summary||!order?.state?.task||!visible(order).includes(me))continue
       const engine=createEngine(env)
-      engine.restoreState(order.state,online,{id:orderId,owner:order.owner})
+      engine.restoreState(order.state,online,{id:orderId,owner:order.owner,preferences,now:Date.now(),busy:workload(index.entries,orderId)})
       const {version,task,messages,inference}=engine.snapshot(me)
       if(task)orders.push({version,task,messages,inference,pending:open(order)})
     }
     orders.sort((a,b)=>a.task.id.localeCompare(b.task.id))
-    return reply({me,...status,revision:index.revision,orders})
+    return reply({...status,serverNow:Date.now(),revision:index.revision+status.preferencesVersion,orders})
   }catch(error){
-    if([400,401,403,404,409,410,413,429].includes(error.status))return reply({error:error.message},error.status)
-    return reply({error:'房间暂时不可用，请稍后重新核对订单状态'},503)
+    if([400,401,403,404,409,410,413,422,429,502,504].includes(error.status))return reply({error:error.message},error.status)
+    return reply({error:'校园服务暂时不可用，请稍后重新核对订单状态'},503)
   }
 }

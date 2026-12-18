@@ -195,11 +195,17 @@ function renderOrders(){
   (draft?button('reset','撤销草稿','','withdraw'):'')+(mine&&state.task?button('newOrder','＋ 新委托','','line'):'')
  $('orderPick').value=state.task?.id||''
 }
+function pendingProposal(task,form){
+ if(!['counter','offer'].includes(form.id))return ''
+ const candidate=task?.candidates?.find(c=>c.id===form.dataset.id)
+ return JSON.stringify([candidate?.id,candidate?.status,candidate?.proposal])
+}
 function stash(){
  if(!workspace||!state)return
- const form=$('dock').querySelector('form')
- savedForms.set(keyFor(),{rev:state.task?.rev,phase:state.task?.status,version:state.version,edit,switcher,typed,choices,offerEdited,
-   form:form?.id,values:form?Object.fromEntries(new FormData(form)):null})
+ const forms=Array.from($('dock').querySelectorAll('form'),form=>({
+  id:form.id,proposal:pendingProposal(state.task,form),values:Object.fromEntries(new FormData(form))
+ }))
+ savedForms.set(keyFor(),{rev:state.task?.rev,phase:state.task?.status,version:state.version,edit,switcher,typed,choices,offerEdited,forms})
 }
 function project(s){
  const o=s.orders.find(x=>x.task.id===selected[role])
@@ -224,10 +230,15 @@ function activate(){
  submitting=pending?.type||''
  busy=!!pending
  online(state.online);render()
- if(restore&&memo.form&&$(memo.form)){
-  for(const [name,value] of Object.entries(memo.values)){
-   const input=$(memo.form).elements.namedItem(name)
-   if(input)input.value=value
+ if(restore)for(const entry of memo.forms){
+  const form=$(entry.id)
+  if(!form||pendingProposal(state.task,form)!==entry.proposal)continue
+  for(const [name,value] of Object.entries(entry.values)){
+   const input=form.elements.namedItem(name)
+   if(input&&input.value!==value){
+    input.value=value
+    if(name==='deadline')input.dispatchEvent(new Event('input',{bubbles:true}))
+   }
   }
  }
  activity(submitting)
@@ -357,12 +368,12 @@ function explain(){
  const el=$('explain')
  el.setAttribute('role','status')
  const model=state.model?.provider==='saig'?'赛方模型 '+e(state.model.model):'模型'
- const loading=submitting==='parse'?(state.model?.configured||state.model?.provider==='saig'?'正在请'+model+' 理解需求，整理四项信息…':'正在整理需求…'):
+ const loading=['parse','supplement'].includes(submitting)?(state.model?.configured||state.model?.provider==='saig'?'正在请'+model+' 理解需求，整理四项信息…':'正在整理需求…'):
     ['publish','revise','rejectRevision'].includes(submitting)&&state.model?.provider==='saig'?'正在发送约定，请受邀豚豚各自评估…':
     state.pending?'正在同步本轮委托与模型建议…':''
  el.classList.toggle('loading',!!loading)
  if(loading){el.innerHTML=loading;return}
- const description=trace?.source==='llm'&&state.model?.provider==='saig'?trace.detail.replace(/^赛方模型 +/,''):trace?.detail
+ const description=trace?.source==='llm'&&state.model?.provider==='saig'?String(trace.detail||'').replace(/^赛方模型 +/,''):trace?.detail
  el.innerHTML=trace?`<b>${mine?'拆卡':'建议'} · ${traceLabel(trace)}</b>${e(description)}${trace.requestId?`<small class="requestId" title="${e(trace.requestId)}">ID ${e(trace.requestId)}</small>`:''}`:`<b>${site.job}</b>${configured(state.model)}`
 }
 function helperAdvice(c){
@@ -377,7 +388,7 @@ function observation(t,retained){
   const mode=traceLabel(trace)
   return `<article class="eventRow">${avatar(from)}<div>
    <div class="eventWho"><b>${e(from.name)} · ${e(from.owner)}</b>${ic('arrow',14)}<span>${e(to.name)} · ${e(to.owner)}</span></div>
-   <div class="eventInfo"><code>${e(m.type)}</code>第 ${e(m.rev)} 版${mode?' · '+mode:''}<time>${e(new Date(m.time).toLocaleTimeString('zh-CN',{hour12:false}))}</time></div>
+   <div class="eventInfo"><code>${e(m.type)}</code>第 ${e(m.rev)} 版${mode?' · '+mode:''}<time>${e(new Date(m.time).toLocaleTimeString('zh-CN',{hour12:false,timeZone:'Asia/Shanghai'}))}</time></div>
    <p>${e(displayMessage(m))}</p>${trace?.requestId?`<small class="requestId">ID ${e(trace.requestId)}</small>`:''}
    <details data-id="${e(m.id)}" ${retained.has(m.id)?'open':''}><summary>JSON 回执</summary><pre>${e(JSON.stringify(m,null,2))}</pre></details></div></article>`
  }).join('')
@@ -469,7 +480,7 @@ function showDrawer(type,id=''){
  }else{
   title='同学档案 · '+state.people.length
   body=state.people.map(p=>`<article id="person-${e(p.id)}"><h3>${avatar(p)}${e(p.name)} <small>主人 · ${e(p.owner)}</small>${p.id===me?'<span class="label active">我的</span>':''}</h3>
-  <p>${e(p.personality)} · ${e(p.building)} · 空闲 ${e(p.free)}</p><p>${e(p.rule)}</p></article>`).join('')
+  <p>${e(p.personality)} · ${e(p.building)} · ${state.availability?availabilityLabel(p.id):'空闲 '+e(p.free)}</p><p>${state.availability?'公开标签 · '+e(p.skills?.join('、')||'未设置'):e(p.rule)}</p></article>`).join('')
  }
  const d=$('drawer')
  d.innerHTML=`<div class="head"><h2 id="drawerTitle">${title}</h2>${button('close',ic('close')+'<span class="sr">关闭</span>')}</div><div class="drawerbody">${body}</div>`

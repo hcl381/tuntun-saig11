@@ -27,7 +27,7 @@ function mapHtml(){
  const active=new Set(state.online)
  const current=t?.candidates||[]
  const pick=rows.find(r=>{
-  if(!active.has(r.id))return false
+  if(!active.has(r.id)||r.blocked)return false
   if(t.status==='draft')return state.model?.provider==='saig'||r.id!=='agent1'||match.category==='还书'
   return t.status==='matching'&&['pending','offered'].includes(current.find(c=>c.id===r.id)?.status)
  })
@@ -46,20 +46,20 @@ function mapHtml(){
  const nearest=places.map(p=>({...p,d:Math.hypot(p.x-selected.x,p.y-selected.y)})).sort((a,b)=>a.d-b.d)[0]
  const distance=walking?'虚拟校内步行约 '+Math.round(row.distance)+' 米 · '+Math.max(1,Math.ceil(row.duration/60))+' 分钟':
    !workspace&&Number.isFinite(row?.distance)?'直线约 '+row.distance+' 米':''
- const label=selected.id===t?.helper?'已接单':mine&&selected.id===pick?.id&&!t?.helper?'推荐':''
+ const label=selected.id===t?.helper?(t.status==='reconfirm'?'待双方确认':'已接单'):mine&&selected.id===pick?.id&&!t?.helper?'推荐':''
  const description=label?label+' · ':''
  const why=label==='推荐'?(row.skilled?'擅长'+match.category+'，':'')+'先看需求，再比路程 · ':''
- const ownStatus=active.has(selected.id)?'在线':'离线'
+ const ownStatus=state.availability?availabilityLabel(selected.id):active.has(selected.id)?'在线':'离线'
  const shape=place=>place.name==='图书馆'?'library':/栋/.test(place.name)?'dorm':'hall'
  const landmarks=places.map(p=>`<use href="#${shape(p)}" x="${p.x*8}" y="${p.y*6}"/>`).join('')
- return `<div class="mapTitle"><h2>${ic('pin',19)}校园地图 <small>${state.people.length} 人 · ${active.size} 在线</small></h2>${button('zoomMap',$('largeMap').open?'收起':'放大','','subtle')}</div>
+ return `<div class="mapTitle"><h2>${ic('pin',19)}校园地图 <small>${state.people.length} 人 · ${active.size} 在线</small></h2>${state.availability&&!$('largeMap').open?button('settings',ic('user',16)+'我的豚豚','','setPet'):''}${button('zoomMap',$('largeMap').open?'收起':'放大','','subtle')}</div>
  <div class="mapSpace">${campusBase}<svg class="baseMap" viewBox="0 0 800 600" preserveAspectRatio="none" aria-hidden="true">${landmarks}
  ${route?`<polyline points="${route}" fill="none" stroke="#fff" stroke-width="9" stroke-linejoin="round"/><polyline points="${route}" fill="none" stroke="#1579e9" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="9 7"/>`:''}</svg>
  ${places.map(p=>{
   const pickAt=p.id===pickup?.id, deliverAt=p.id===drop?.id
   return `<span style="${pos(p)}" class="placeMark ${pickAt?'take':''} ${deliverAt?'give':''}">${pickAt?'取':''}${deliverAt?'送':''}${e(p.name)}</span>`
  }).join('')}
- ${state.people.map(p=>`<button type="button" title="${e(p.owner)} · ${e(p.name)}" aria-pressed="${p.id===selected.id}" data-a="locate" data-id="${e(p.id)}" class="marker ${active.has(p.id)?'here':''} ${p.id===preferred?'best':''}" style="${pos(p)}">${e(p.owner)}</button>`).join('')}
+ ${state.people.map(p=>`<button type="button" title="${e(p.owner)} · ${e(p.name)}${state.availability?' · '+availabilityLabel(p.id):''}" aria-pressed="${p.id===selected.id}" data-a="locate" data-id="${e(p.id)}" class="marker ${e(state.availability?.[p.id])} ${active.has(p.id)?'here':''} ${p.id===preferred?'best':''}" style="${pos(p)}">${e(p.owner)}</button>`).join('')}
  </div>
  <div class="mapDetail"><div>${avatar(selected)}<b>${e(selected.owner)}</b><span>${ownStatus} · ${e(nearest.name)}附近</span><strong>${description}${e(selected.skills?.join('、'))}</strong></div>
  <p>${distance?`<b class="walkEstimate">${e(distance)}</b>`:''}${e(why)}${row?e(row.reason):'点选同学，查看所在位置和擅长的任务。'}${row&&!distance?(pickup&&drop?' · 暂无可用路线':' · 取送点未齐，不画路线'):''}</p></div>`

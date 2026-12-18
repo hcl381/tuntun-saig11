@@ -189,3 +189,74 @@ function campusWalk(people,person,pickup,dropoff){
 }
 
 module.exports = {parse,minutes,landmarks,locate,category,campusWalk}
+
+// UTC+8 全天使用同一时区，避免 Worker 和本机时区影响同一个约定。
+const HOUR=3600000, DAY=24*HOUR
+const beijing=ms=>new Date(ms+8*HOUR).toISOString().slice(0,19).replace('T',' ')
+const localDay=ms=>Math.floor((ms+8*HOUR)/DAY)*DAY-8*HOUR
+function clockAt(source,pm=false){
+  const m=source.match(/^(凌晨|早上|早晨|上午|中午|下午|傍晚|今晚|晚上|明早|明晚|夜里|晚|早)?(\d{1,2})(?::(\d{1,2})|[点时](半|1刻|3刻|\d{1,2})?分?)?$/)
+  if(!m)return null
+  const [,daypart,h,mm,part]=m
+  let hour=Number(h)
+  const minute=Number(mm??({'半':30,'1刻':15,'3刻':45})[part]??part??0)
+  if(hour>23||minute>59)return null
+  if((/下午|晚上|傍晚|晚|夜里/.test(daypart)||daypart==='中午'&&hour<=4||!daypart&&pm)&&hour<12)hour+=12
+  if(hour===12&&/凌晨|午夜/.test(daypart))hour=0
+  return hour*60+minute
+}
+function timeWindow(text,anchor){
+  const unknown=()=>({anchorAt:anchor,timeKind:'unclear',deadlineAt:null,earliestAt:null})
+  let rest=String(text||'').normalize('NFKC').replace(/\s/g,'')
+    .replace(/[零〇一二两三四五六七八九十]+/g,w=>w.includes('十')?String(value(w)):w.replace(/./g,z=>String(value(z))))
+    .replace(/^(希望|请|最迟|最晚|在|截至|截止|约)+/,'').replace(/(之前|以前)$/,'前')
+  const duration=rest.match(/^(?:(半|\d+(?:\.\d+)?)(?:个)?(半)?小时(半)?)?(\d+)?(分钟|分|刻钟)?(以内|之内|内|以后|之后|后|前)$/)
+  if(duration){
+    const [,amount,half,tail,mins,unit,suffix]=duration
+    if(!amount&&!mins || (!!mins!==!!unit))return unknown()
+    const total=((amount==='半'?0.5:Number(amount||0))+(half||tail?0.5:0))*60+Number(mins||0)*(unit==='刻钟'?15:1)
+    if(!Number.isFinite(total)||total<=0||total>60*24*365)return unknown()
+    const at=anchor+(suffix==='前'?-1:1)*Math.round(total*60000)
+    return suffix.endsWith('后') ? {anchorAt:anchor,timeKind:'after',earliestAt:at,deadlineAt:null}
+      : {anchorAt:anchor,timeKind:'within',earliestAt:null,deadlineAt:at}
+  }
+  let day=localDay(anchor)
+  const date=rest.match(/^(?:(\d{4})[-/.年])?(\d{1,2})[-/.月](\d{1,2})[日号]?/)
+  const weekday=rest.match(/^(下|本|这)?(?:周|星期|礼拜)([1-7日天])/)
+  if(date){
+    const y=Number(date[1]||beijing(anchor).slice(0,4)),month=Number(date[2]),d=Number(date[3])
+    if(y<1970||y>2100)return unknown()
+    const parsed=new Date(Date.UTC(y,month-1,d))
+    if(parsed.getUTCMonth()!==month-1||parsed.getUTCDate()!==d)return unknown()
+    day=parsed.getTime()-8*HOUR
+    rest=rest.slice(date[0].length)
+  }else if(weekday){
+    const current=new Date(day+8*HOUR).getUTCDay()||7
+    const selected=Number(weekday[2])||7
+    day+=DAY*(selected-current+(weekday[1]==='下'||!weekday[1]&&selected<current?7:0))
+    rest=rest.slice(weekday[0].length)
+  }else{
+    if(/^大后天/.test(rest))day+=3*DAY
+    else if(/^后天/.test(rest))day+=2*DAY
+    else if(/^(明|次日)/.test(rest))day+=DAY
+    else if(/^昨/.test(rest))day-=DAY
+    rest=rest.replace(/^(大后天|后天|明天|昨天|今天|今日|明日|次日)/,'')
+  }
+  const after=/(后|以后|之后)$/.test(rest)
+  if(!/[:点时]/.test(rest))return unknown()
+  rest=rest.replace(/(以后|之后|前|后|左右|准时|整|之前|为止)$/,'')
+  const parts=rest.split(/(?:到|至|~|—|–|-)/)
+  const first=clockAt(parts[0])
+  if(first===null||parts.length>2)return unknown()
+  const at=day+first*60000
+  if(parts.length===2){
+    const nextDay=/^(?:次日|翌日|明天)/.test(parts[1])
+    const second=clockAt(parts[1].replace(/^(?:次日|翌日|明天)/,''),!nextDay&&/^(下午|傍晚|中午)/.test(parts[0])&&!/^0/.test(parts[1]))
+    if(second===null||!nextDay&&second===first)return unknown()
+    const end=day+second*60000+(nextDay||second<first?DAY:0)
+    return {anchorAt:anchor,timeKind:'range',earliestAt:at,deadlineAt:end}
+  }
+  return after?{anchorAt:anchor,timeKind:'after',earliestAt:at,deadlineAt:null}
+    :{anchorAt:anchor,timeKind:'by',earliestAt:null,deadlineAt:at}
+}
+Object.assign(module.exports,{timeWindow,beijing,localDay})

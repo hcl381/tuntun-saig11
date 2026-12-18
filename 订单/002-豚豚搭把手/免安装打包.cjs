@@ -15,6 +15,28 @@ function part(from,to) {
   if (start<0 || end<0) throw Error('请检查新版页面结构 '+from)
   return app.slice(start,end)
 }
+// 校园版每个浏览器标签页直接与同源 Worker 通信，复用单卡渲染、地图及消息回执。
+if(web){
+ const code=[
+   asset('art.js'),asset('map.js'),
+   part("'use strict'","const sites=["),
+   part('function renderTop()', 'function compose()'),
+   part('function humanText(', 'function terms('),
+   part('let submitting=', 'function stream('),
+   part('function render(keepForm=', 'function updateSingle('),
+   asset('campus.js'),asset('preferences.js'),asset('negotiation.js')
+ ].join('\n')
+ const html=asset('index.html')
+   .replace('三人互助站','校园互助站')
+   .replace(/<link rel="stylesheet" href="\/([^"]+)">/g,(_,file)=>'<style>'+asset(file)+'</style>')
+   .replace(/<script[^>]+src=[^>]*><\/script>/g,'')
+   .replace('href="/" class="brand"', 'class="brand"')
+   .replace('</head>',()=>'<style>'+asset('campus.css')+'</style></head>')
+   .replace('</body>',()=>'<dialog id="prefs" aria-labelledby="prefsTitle"></dialog><dialog id="statusPicker" aria-labelledby="statusTitle"></dialog><script>'+code.replace(/<\/script/gi,'<\\/script')+'</script></body>')
+ fs.writeFileSync(dest,html)
+ console.log(dest,Buffer.byteLength(html),'bytes')
+ return
+}
 const ui = [
   asset('art.js'),asset('map.js'),
   part("'use strict'","let site=sites.find"),

@@ -24,8 +24,9 @@ function factory(){
     const webCrypto={randomUUID:()=>globalThis.crypto.randomUUID()}
     const modelModule={
       status:()=>({configured:!!env?.SAIG_API_KEY?.trim(),provider:'saig',model:'qwen4-max'}),
-      parse:(raw,requester)=>parse(raw,env,beforeModel,requester),
-      advise:(profile,terms,fee,busy)=>advise(profile,terms,fee,env,beforeModel,busy)
+      parse:(raw,requester,context)=>parse(raw,env,beforeModel,requester,context),
+      parsePreferences:(raw,me,previous,now)=>parsePreferences(raw,me,previous,env,beforeModel,now),
+      advise:(profile,terms,fee,busy,context)=>advise(profile,terms,fee,env,beforeModel,busy,context)
     }
     return ${engine}
   }`
@@ -36,7 +37,7 @@ function bundle(html){
   const engineEntry='const createEngine = null // ENGINE_ENTRY'
   const htmlEntry='const html = null // HTML_ENTRY'
   if(!worker.includes(engineEntry)||!worker.includes(htmlEntry))throw Error('请检查 Worker 入口')
-  const source=['saig.mjs','room.mjs'].map(file=>read(file).replace(/^export /gm,'')).join('\n')
+  const source=['saig.mjs',...(fs.existsSync(path.join(__dirname,'campus.mjs'))?['campus.mjs']:[]),'room.mjs'].map(file=>read(file).replace(/^import .* from '\.\/campus\.mjs'\r?\n/gm,'').replace(/^export /gm,'')).join('\n')
   if(!/^async function room\(/m.test(source)||/^import /m.test(source+worker))throw Error('请检查 room 和 Worker 依赖')
   return source+'\n'+worker.replace(engineEntry,factory).replace(htmlEntry,()=> 'const html = '+JSON.stringify(html))+'\n'
 }

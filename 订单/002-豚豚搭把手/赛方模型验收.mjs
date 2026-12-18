@@ -12,7 +12,7 @@ const {createEngine,default:worker}=await load(source+'\nexport {createEngine}')
 const env={SAIG_API_KEY:'unit-test-only'}
 const raw='器材室那把谱架帮我捎到排练厅，哦改下，给我放小剧场侧门。彩排前就行，买的时候三十五，辛苦你七个点。'
 const terms={item:'从器材室取谱架',place:'小剧场侧门',deadline:'彩排前',fee:7}
-const food={item:'从二食堂带份蒸饺',place:'三栋楼下',deadline:'12:50',fee:5}
+const food={item:'从二食堂带份蒸饺',place:'三栋楼下',deadline:'45分钟内',fee:5}
 const requests=[]
 const realFetch=globalThis.fetch
 const format=(content,meta={id:'up-test-7',model:'qwen4-max'},finish_reason='stop',extra={})=>
@@ -80,7 +80,7 @@ try {
   }
   const before=requests.length
   respond=data=>data.profile?reply(speak[data.profile.id],'advice-'+data.profile.id):reply(food,'draft-1')
-  await engine.act({type:'parse',version:0,text:'麻烦从二食堂带份蒸饺，12:50 到三栋楼下，给你五分'},'blue')
+  await engine.act({type:'parse',version:0,text:'麻烦从二食堂带份蒸饺，45分钟内到三栋楼下，给你五分'},'blue')
   assert.equal(engine.snapshot('blue').task.item,food.item)
   assert.equal(engine.snapshot('agent2').task,null)
   assert.equal(createEngine(env).snapshot('blue').task,null)
@@ -127,15 +127,16 @@ try {
     const origin='https://demo.invalid'
     const run=(path,headers={},method='POST')=>worker.fetch(new Request(origin+path,{
       method,headers:{origin,'content-type':'application/json',...headers},body:method==='GET'?undefined:'{}'
-    }),{BUCKET:{}}, {})
+    }),{BUCKET:{},DB:{}}, {})
     assert.equal(await (await run('/',{},'GET')).text(),html)
-    assert.equal((await run('/api/room',{origin:'https://else.invalid'})).status,403)
-    assert.equal((await run('/api/room',{'content-type':'text/plain'})).status,415)
+    assert.equal((await run('/api/login',{origin:'https://else.invalid'})).status,403)
+    assert.equal((await run('/api/login',{'content-type':'text/plain'})).status,415)
     for(const path of ['/api/draft','/api/advise'])assert.equal((await run(path)).status,404)
     assert.equal(requests.length,blockedAt)
     console.log('通过：生产打包、页面内联、同源与 JSON 校验、模型无独立公开路由')
   }
   // V5：所有身份轮流发起、接单，角色字段 blue 表示当单发起方。
+  terms.deadline='两小时内'
   const ids=state.people.map(p=>p.id)
   const accepted={text:'可以按新时限走吗？',fee:8,recommendation:'clarify'}
   respond=data=>reply(data.profile?accepted:terms,crypto.randomUUID())
@@ -181,6 +182,7 @@ try {
     await assert.rejects(act(helper,'approve',{role:'blue'}),{status:403})
     await act(owner,'approve',{role:'blue'})
     await act(helper,'approve',{role:'helper'})
+    await act(helper,'pickup')
     await act(helper,'deliver')
     await act(owner,'receive')
     await act(owner,'rate',{role:'blue',stars:4})
