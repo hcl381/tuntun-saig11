@@ -162,7 +162,8 @@ function renderTop(){
  $('modes').innerHTML=workspace?owner+helper:''
  for(const el of $('modes').children)el.setAttribute('aria-pressed',String(el.classList.contains('on')))
  $('links').innerHTML=button('people',ic('group',16)+'同学档案')+(!workspace&&mine?button('reset',ic('reset',16)+'重置'):'')+button('logout','退出登录')
- $('chatTop').innerHTML=`<div class="roleName">${avatar(site)}${e(site.owner)} · ${e(site.name)}</div><span class="label active">${phase[t?.status]||(mine?'新委托':'收件箱')}</span>`+(t?button('json',ic('route',16)+'豚豚协商过程'+(state.messages.length?' · '+state.messages.length:''),'','subtle'):'')
+ const petSettings=state.availability?button('settings',ic('user',16)+'我的豚豚','','setPet'):''
+ $('chatTop').innerHTML=`<div class="roleName">${avatar(site)}${e(site.owner)} · ${e(site.name)}</div>${petSettings}<span class="label active">${phase[t?.status]||(mine?'新委托':'收件箱')}</span>`+(t?button('json',ic('route',16)+'豚豚协商过程'+(state.messages.length?'<span class="messageCount">· '+state.messages.length+'</span>':''),'','subtle'):'')
  renderOrders()
 }
 let workspace=null,newId='',navStamp=''

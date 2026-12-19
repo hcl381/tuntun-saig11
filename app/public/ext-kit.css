@@ -222,3 +222,21 @@
   .decideActs button{min-height:38px}
   .guardSpend input::placeholder{font-size:12px}
 }
+
+/* 14 · 信用规则及逐单复核，沿用档案抽屉和流水表 */
+.drawerbody [data-credit-rules] > div {line-height:1.65;margin:0 0 8px}
+[data-credit-rules] .demoCrit {align-items:start;line-height:1.6}
+[data-credit-rules] .demoLink {white-space:nowrap}
+.drawerbody [data-c14] {border:0}
+.drawerbody [data-c14] summary {padding:7px 0;line-height:1.65}
+.drawerbody [data-c14] summary small {margin-left:0;color:var(--ink);text-wrap:balance}
+[data-c14] summary strong {color:var(--blue)}
+#creditEvidence .extMuted span {white-space:nowrap}
+#creditEvidence > .extMuted {margin-bottom:6px}
+[data-c14] .demoLink {margin-left:auto;white-space:nowrap}
+[data-c14] .formulaBox {margin-bottom:8px;overflow-wrap:anywhere}
+[data-c14] .ledgerTable :is(td,th) {padding:6px 3px}
+[data-c14] .ledgerTable td:first-child:not([colspan]) {white-space:nowrap}
+[data-c14] td[colspan] .badge,#creditDemo .badge {white-space:normal;line-height:1.6}
+[data-c14] .ledgerTable td:last-child {text-align:center}
+#creditVerdict {margin:8px 0;line-height:1.6}

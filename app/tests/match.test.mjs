@@ -120,13 +120,20 @@ test('3. 模拟同学可复现；2000 次抽样接单频率与历史接单率相
   const a = hooks.random('UT|order|1|agent3'), b = hooks.random('UT|order|1|agent3'), c = hooks.random('UT|order|2|agent3')
   assert.equal(a, b)
   assert.notEqual(a, c)
-  for (const rate of [0.58, 0.72, 0.85, 0.92]) {
+  // 以整数接单数比较，避免 0.61 - 0.58 的浮点误差误拒恰好 3 个百分点的样本。
+  const samples = 2000
+  const withinThreePoints = (yes, percent) => Math.abs(yes - samples * percent / 100) <= samples * 3 / 100
+  assert(withinThreePoints(1220, 58) && withinThreePoints(1100, 58))
+  assert(!withinThreePoints(1221, 58) && !withinThreePoints(1099, 58))
+  for (const percent of [58, 72, 85, 92]) {
+    const rate = percent / 100
     let yes = 0
-    for (let i = 0; i < 2000; i++) {
-      const key = 'C' + i + '|' + crypto.randomUUID() + '|1|agent' + (i % 23 + 1)
+    for (let i = 0; i < samples; i++) {
+      const orderId = '00000000-0000-4000-8000-' + String(i).padStart(12, '0')
+      const key = 'C' + i + '|' + orderId + '|1|agent' + (i % 23 + 1)
       if (hooks.decide({ inSlot: true, fee: 8, minFee: 5, acceptRate: rate, r: hooks.random(key), key }).offer) yes++
     }
-    assert(Math.abs(yes / 2000 - rate) <= 0.03, '接单率 ' + rate + ' 实际 ' + yes / 2000)
+    assert(withinThreePoints(yes, percent), '接单率 ' + rate + ' 实际 ' + yes + '/' + samples)
   }
   // 同一单同一版本在两个独立引擎里结果相同
   const run = async () => { const o = order({ campus: 'SAME' }); o.engine.restoreState(null, ['blue'], { owner: 'blue', id: FIXED, now: NOON, standIns: true, campus: 'SAME' }); return o }

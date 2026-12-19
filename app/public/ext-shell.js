@@ -4,6 +4,14 @@
 (function(){
  'use strict'
  const plugins=[]
+ let creditLink=location.hash==='#14'
+ function openCreditLink(){
+  if(creditLink&&session&&state?.people&&window.TuntunCredit){
+   creditLink=false
+   openDemoDrawer('14')
+  }
+ }
+ window.addEventListener('hashchange',()=>{creditLink=location.hash==='#14';openCreditLink()})
  const siteMode=window.TUNTUN_SITE_MODE||'all'
  let activeDemoTab=siteMode==='12'?'12':siteMode==='15'?'15':'15'
  let customDrawer=null
@@ -91,12 +99,16 @@
      }
      return
     }
+    const keep=type==='people'&&!id&&drawer==='people'&&$('drawer')?.open
+    const top=keep?$('drawer').querySelector('.drawerbody')?.scrollTop:null
     const ret=origShowDrawer.apply(this,arguments)
     const body=$('drawer')?.querySelector('.drawerbody')
     if(body&&type==='people'){
      for(const p of plugins){
       if(typeof p.onPeopleDrawer==='function')p.onPeopleDrawer(body,id)
      }
+     if(top!=null)body.scrollTop=top
+     if(id)$('person-'+id)?.scrollIntoView({block:'center'})
     }
     return ret
    }
@@ -110,6 +122,7 @@
     for(const p of plugins){
      if(typeof p.onRender==='function')p.onRender()
     }
+    openCreditLink()
     return ret
    }
    window.render._extWrapped=true

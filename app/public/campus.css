@@ -32,7 +32,29 @@
 .availability svg{transform:rotate(90deg)}.availability.busy{color:#a35c10;background:#fff1dc}.availability.paused{color:#536786;background:#e6edf6}
 .marker.here.busy:not([aria-pressed=true]){color:#8e510d;border-color:#f2b562;background:#fff5e7}
 .marker.here.busy:before{background:#ee9c42}.marker.here.paused:not([aria-pressed=true]){color:#7d6182;border-color:#cbb9df;background:#f8f4ff}.marker.here.paused:before{background:#ad84be}
-.mapTitle .setPet{margin-left:auto;background:var(--soft);color:var(--blue);font-weight:600;gap:5px;padding:6px 11px}
+#chatTop{container-type:inline-size;flex-wrap:wrap;flex-shrink:0;row-gap:3px;padding-block:5px}
+#chatTop .roleName{margin-right:0;white-space:nowrap}
+#chatTop .setPet{margin-right:auto;background:var(--soft);color:var(--blue);font-size:13px;font-weight:600;gap:5px;padding:5px 10px}
+#chatTop .setPet:hover{background:var(--tint)}
+#chatTop .label{white-space:nowrap}
+#chatTop .subtle{margin-left:0}
+@container (max-width:530px){
+ #chatTop .setPet{font-size:12px;padding:4px 7px}
+ #chatTop:has(.subtle) .setPet svg{display:none}
+ #station #chatTop .roleName{font-size:13px;gap:4px}
+ #station #chatTop .subtle{font-size:12px;padding:4px}
+}
+@container (max-width:445px){
+ #chatTop .subtle svg{display:none}
+ #station #chatTop .label{padding-inline:4px}
+}
+@container (max-width:410px){
+ #station #chatTop:has(.subtle) .avatar{display:none}
+}
+@container (max-width:355px){
+ #chatTop .subtle .messageCount{display:none}
+ #station #chatTop .subtle{margin-left:auto}
+}
 .softLink{color:var(--blue);font-size:12px;padding-inline:0}
 #statusPicker,#prefs{margin:auto;border-radius:18px;width:min(94vw,415px);max-height:94dvh}
 #statusPicker{padding:22px}
@@ -43,8 +65,26 @@
 #customBusy{align-items:end;border-top:1px solid var(--line);padding-top:16px}
 #customBusy label{flex:1;min-width:0}
 #prefs{margin:0 0 0 auto;height:100dvh;max-height:100dvh;max-width:100vw;width:min(500px,100vw);border-radius:0}
-#prefsForm{display:flex;height:100%;flex-direction:column}
-#prefsForm .miniHead{padding:15px 22px;border-bottom:1px solid var(--line)}
+#prefs[open],#prefsForm{display:flex;flex-direction:column}
+#prefsPanel{display:flex}
+#prefsPanel,#prefsForm{min-height:0;min-width:0;flex:1}
+#prefs .miniHead{padding:15px 22px;border-bottom:1px solid var(--line)}
+#prefs:has(.prefTabs) .miniHead{border:0;padding-bottom:10px}
+.prefTabs{display:flex;gap:5px;background:var(--soft);padding:4px;margin:0 22px 4px;border-radius:13px}
+.prefTabs button{flex:1;color:var(--muted)}
+.prefTabs [aria-selected=true]{color:var(--blue);background:var(--tint);font-weight:600}
+#guardPrivacySec{padding-top:0}
+#guardPrivacySec .privName{flex-wrap:wrap;gap:3px 6px}
+#guardPrivacySec .privName small{flex-basis:100%}
+#guardPrivacySec .seg{flex-shrink:0}
+@media(max-width:420px){
+ .prefTabs{margin-inline:15px}
+ #guardPrivacySec .privRow{align-items:flex-start;flex-direction:column;gap:5px}
+ #guardPrivacySec .seg{width:100%}
+ #guardPrivacySec .seg button{flex:1}
+ #guardLogSec .statGrid{grid-template-columns:1fr 1fr}
+ #guardLogSec .guardInlineCard{flex-wrap:wrap}
+}
 .prefsBody{flex:1;padding:18px 22px;overflow:auto;min-height:0}
 .prefChat{padding:14px;background:var(--soft);border:1px solid var(--line);border-radius:13px}
 .prefTitle{font-weight:650;color:#25476e;font-size:14px}
@@ -88,7 +128,6 @@ input[type=checkbox]{accent-color:var(--blue);width:15px;height:15px;margin:0}
  .entry .loginGrid{gap:20px;grid-template-columns:.9fr 1.1fr}
  .loginCard{padding:24px}.entryPerson{display:flex;flex-wrap:wrap;padding:7px 5px}.entryPerson small{display:none}
  .intro h1{font-size:30px}
- .campusApp .mapTitle .setPet{font-size:12px;padding:4px 9px}
 }
 @media(max-width:740px){
  .entry .intro{display:none}.entry .loginGrid{display:block;max-width:460px;margin:auto;padding:18px 0;min-height:0}
@@ -97,13 +136,12 @@ input[type=checkbox]{accent-color:var(--blue);width:15px;height:15px;margin:0}
  .entryPerson .avatar{width:29px;height:29px}.entryPerson b{font-size:13px}
  .campusApp .bar:has(#modes:not(:empty)) #presence{left:auto;font-size:11px;gap:4px}
  .availability{font-size:11px;padding:2px 4px}
- .mapTitle .setPet svg{display:none}
  .campusApp #station .chat:has(#orderBar:not([hidden])){min-height:495px}
  #station .chat:has(#orderBar:not([hidden])) #dock .actions{position:static}
  .campusApp #station .chat #dock{max-height:75%}
  .prefsBody{padding:15px}.limits label{font-size:12px}
 }
-@media(max-width:386px){.campusApp #presence>span{display:none}.mapTitle .setPet{padding:3px}.mapTitle small{font-size:11px}.campusApp .mapTitle h2{font-size:14px}}
+@media(max-width:386px){.campusApp #presence>span{display:none}.mapTitle small{font-size:11px}.campusApp .mapTitle h2{font-size:14px}}
 
 
 #prefTurns{max-height:124px;overflow:auto;font-size:13px;color:var(--blue);overflow-wrap:anywhere}

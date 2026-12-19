@@ -36,6 +36,8 @@ function wrapped(file, imports = {}) {
   return `(function(){\n'use strict'\nconst module={exports:{}}\n${source}\nreturn module.exports\n})()`
 }
 
+const include14 = () => mode === 'all' && exists('server/credit.mjs') && exists('server/credit-history.json')
+
 function buildHtml() {
   const include12 = (mode === '12' || mode === 'all') && exists('public/ext-12.js')
   const include15 = (mode === '15' || mode === 'all') && exists('public/ext-15.js')
@@ -58,19 +60,22 @@ function buildHtml() {
     codeParts.push(asset('ext-shell.js'))
   }
   if (include12) codeParts.push(asset('ext-12.js'))
+  if (include14() && exists('public/ext-14.js')) codeParts.push(asset('ext-14.js'))
   if (include15) codeParts.push(asset('ext-15.js'))
 
   const code = codeParts.join(';\n')
   const extraCss = mode !== '11' && exists('public/ext-kit.css')
     ? '<style>' + asset('ext-kit.css') + '</style>'
     : ''
+  // 第 15 题名次尺的样式单独成文件，只进 15 和统一站
+  const css15 = include15 && exists('public/ext-15.css') ? '<style>' + asset('ext-15.css') + '</style>' : ''
 
   return asset('index.html')
     .replace('三人互助站', '校园互助站')
     .replace(/<link rel="stylesheet" href="\/([^"]+)">/g, (_, file) => '<style>' + asset(file) + '</style>')
     .replace(/<script[^>]+src=[^>]*><\/script>/g, '')
     .replace('href="/" class="brand"', 'class="brand"')
-    .replace('</head>', () => '<style>' + asset('campus.css') + '</style>' + extraCss + '</head>')
+    .replace('</head>', () => '<style>' + asset('campus.css') + '</style>' + extraCss + css15 + '</head>')
     .replace('</body>', () =>
       '<dialog id="prefs" aria-labelledby="prefsTitle"></dialog>' +
       '<dialog id="statusPicker" aria-labelledby="statusTitle"></dialog>' +
@@ -110,6 +115,10 @@ function buildWorker(html) {
     extSources.push(stripImportExport(read('server/guard-api.mjs')))
     wireLines.push('room.guardApi = handleGuardApi;')
     wireLines.push('room.auditAdvice = (text, actorId, settings) => guard_checkOutput(text, guard_getProfile(actorId), settings);')
+  }
+  if (include14()) {
+    extSources.push(stripImportExport(read('server/credit.mjs')))
+    wireLines.push('room.credit = credit_install(' + read('server/credit-history.json') + ');')
   }
   if (includeMatch) {
     extSources.push(stripImportExport(read('server/match.mjs')))

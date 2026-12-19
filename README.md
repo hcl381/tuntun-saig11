@@ -1,4 +1,4 @@
-# 豚豚搭把手 · SAIG 第 11、12、15 题
+# 豚豚搭把手 · SAIG 第 11、12、14、15 题
 
 [统一演示站](https://tuntun-saig11.fairywand32768.chatgpt.site/) · [第 15 题独立演示](https://tuntun-saig15.fairywand32768.chatgpt.site/) · [当前源码](app/) · [智能体交互协议](03-消息协议.md)
 
@@ -8,7 +8,16 @@
 | --- | --- | --- |
 | 11 · 校园互助全流程 | 两人用相同校园码登录，发起委托、报价、改约、双签、签收并互评 | [任务引擎](app/engine.cjs) · [校园](app/campus.mjs) · [协商](app/public/negotiation.js) |
 | 12 · 主人授权与隐私边界 | 在「我的豚豚」设置权限，另一位同学从「同学档案」发问。页脚「评审演示」可批测套话 | [隐私检查](app/server/guard.mjs) · [授权接口](app/server/guard-api.mjs) · [界面](app/public/ext-12.js) |
+| 14 · 互评与信用 | 在「同学档案」查公开规则、逐单记录和防刷证据，签收后双方互评 | [信用计算](app/server/credit.mjs) · [模拟历史生成器](app/tools/gen-credit-history.mjs) · [界面](app/public/ext-14.js) |
 | 15 · 需求匹配 | 查看每轮最多三位候选和推荐理由。统一站可在「评审演示」开启模拟同学，单题站默认开启 | [排序与分轮](app/server/match.mjs) · [模拟同学](app/server/standin.mjs) · [界面](app/public/ext-15.js) |
+
+## 第 14 题双窗口验收
+
+使用统一版 `--mode=all`，两个窗口用同一新校园码分别登录小满、阿远，保持模拟同学关闭。小满发一笔 9 积分的取件委托，阿远报价，小满选定，双方确认。等待时打开「同学档案」查看公开规则和陈晨的计算过程。14 单都按时，14 次评价共 67 星，取整为 98 分。
+
+从选定起满 3 分钟再取货、送达。小满签收给 3 星，阿远给 5 星，阿远从 97 分变为 96 分。同一对再快速完成一单，评价卡会同时解释重复互评和时长不足。下一次派单在「豚豚协商过程」查看排序明细。
+
+200 笔模拟历史由固定种子生成。三种筛查都与星级无关，命中后双方均不计入。新号扎堆用历史单演示。信用仅用于站内展示和派单，明细隐藏委托内容与地点。旧版本已结束且未写入信用摘要的订单不回填。
 
 ## 第 12 题双窗口验收 · 在聊天里问，有决定就有答复
 
@@ -43,6 +52,7 @@ node app/tests/公网预验.mjs app/dist/all/server/index.js 15237
 node app/build-app.cjs --mode=11
 node app/build-app.cjs --mode=12
 node app/build-app.cjs --mode=15
+node --test app/tests/credit.test.mjs app/tests/credit-integration.test.mjs
 node --test app/tests/guard.test.mjs app/tests/guard-answer.test.mjs app/tests/match.test.mjs
 ```
 

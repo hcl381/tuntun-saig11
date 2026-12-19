@@ -54,7 +54,7 @@ function mapHtml(){
  const ownStatus=state.availability?availabilityLabel(selected.id):active.has(selected.id)?'在线':'离线'
  const shape=place=>place.name==='图书馆'?'library':/栋/.test(place.name)?'dorm':'hall'
  const landmarks=places.map(p=>`<use href="#${shape(p)}" x="${p.x*8}" y="${p.y*6}"/>`).join('')
- return `<div class="mapTitle"><h2>${ic('pin',19)}校园地图 <small>${state.people.length} 人 · ${active.size} 在线</small></h2>${state.availability&&!$('largeMap').open?button('settings',ic('user',16)+'我的豚豚','','setPet'):''}${button('zoomMap',$('largeMap').open?'收起':'放大','','subtle')}</div>
+ return `<div class="mapTitle"><h2>${ic('pin',19)}校园地图 <small>${state.people.length} 人 · ${active.size} 在线</small></h2>${button('zoomMap',$('largeMap').open?'收起':'放大','','subtle')}</div>
  <div class="mapSpace">${campusBase}<svg class="baseMap" viewBox="0 0 800 600" preserveAspectRatio="none" aria-hidden="true">${landmarks}
  ${route?`<polyline points="${route}" fill="none" stroke="#fff" stroke-width="9" stroke-linejoin="round"/><polyline points="${route}" fill="none" stroke="#1579e9" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="9 7"/>`:''}</svg>
  ${places.map(p=>{

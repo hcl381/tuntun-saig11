@@ -38,7 +38,7 @@ function exportState() {
 let binding={owner:'blue',id:null}
 let schedules=new Map(),preferences={},fixedNow,privacyMap=null,auditAdvice=null
 // 第 15 题钩子：install 注入排序、默认偏好与模拟同学规则；未注入时与第 11 题完全一致。
-let hooks=null,standIns=false,campusCode='',offeredCounts={}
+let hooks=null,standIns=false,campusCode='',offeredCounts={},creditMap=null
 const now=()=>fixedNow??Date.now()
 const skillNames=['带饭','快递','打印','还书','其他']
 function defaultPreferences(me){
@@ -94,6 +94,7 @@ function restoreState(saved,online=[],context={}) {
   fixedNow=Number.isFinite(context.now)?context.now:undefined
   standIns=!!hooks&&context.standIns===true
   campusCode=typeof context.campus==='string'?context.campus.slice(0,64):''
+  creditMap=hooks&&context.credit&&typeof context.credit==='object'?context.credit:null
   offeredCounts={}
   for(const [person,n] of Object.entries(hooks&&context.offered||{}))
     if(agents.has(person)&&Number.isInteger(n)&&n>0)offeredCounts[person]=Math.min(n,12)
@@ -600,7 +601,7 @@ function rank15(t){
     const {id}=p
     const test=assess(p,t,kind,pickup,dropoff)
     const pref=prefs(id)
-    const ev=hooks.evaluate({id,a:{...test,...test.flags,activeCount:test.flags.load},kind,fee:t.fee,minFee:pref.minFee,start:test.flags.start,end:test.flags.end})
+    const ev=hooks.evaluate({id,credit:creditMap?.[id],a:{...test,...test.flags,activeCount:test.flags.load},kind,fee:t.fee,minFee:pref.minFee,start:test.flags.start,end:test.flags.end})
     const c=t.candidates.find(c=>c.id===id)
     const invited=!!c&&!askable(t,c)
     const reason=invited?(c.timeout?'超时未回':labels[c.status]||'已邀请'):ev.excluded?hooks.excludeLabels[ev.excluded]:ev.reasonText

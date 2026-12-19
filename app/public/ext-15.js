@@ -209,11 +209,12 @@
     return '<div class="msg">' + avatar(p) + '<div><b>' + e(p.name) + '</b><small>' + meta + '</small>' + (tag || '') + '<p>' + e(text) + '</p></div></div>'
   }
   function roundIntro(t, r) {
-    const names = r.invited.map(nameOf)
-    const notes = (r.notes || []).map(n => nameOf(n.id) + '：' + n.highlights.join('，')).join('；')
-    const lead = r.no === 1 && r.cause === 'first' ? '先问' : r.cause === 'rematch' ? '换问' : '再问'
+    const list = r.invited.map(id => nameOf(id) + ' ' + (cand(t, id)?.score ?? '—')).join('、')
+    const who = (state.standIns ? '' : '在线') + '综合分最高的 ' + r.invited.length + ' 人'
+    const lead = r.cause === 'rematch' ? '换问' : r.no === 1 ? '先问' + who : '再问名次往下的 ' + r.invited.length + ' 人'
+    const live = r === lastRound(t) && t.status === 'matching' ? '为什么是 TA 们、线下的人差在哪，看地图右侧名次尺。' : ''
     return '<div class="roundSep"><span>第 ' + r.no + ' 轮 · 问 ' + r.invited.length + ' 人</span>' + (CAUSE[r.cause] ? '<small>' + e(CAUSE[r.cause]) + '</small>' : '') + '</div>' +
-      say(me, lead + names.join('、') + '。' + notes + '。', ' · 按综合分排序', '<span class="srcTag srcTag-rule">规则</span>')
+      say(me, lead + '：' + list + ' 分。' + live, ' · 按综合分排序', '<span class="srcTag srcTag-rule">规则</span>')
   }
   function replyText(m) {
     if (m.type === 'DECLINE') return '婉拒：' + m.text
@@ -372,6 +373,263 @@
     return ret
   })
 
+  // ---------- 名次尺：为什么问这几个人、为什么不是别人 ----------
+  // 全部由 t.rounds / t.candidates / t.match.rows 在前端派生，不改后端。
+  // 已问的人用邀请时锁定的分数，不会因之后实时重算掉出轮次；被硬条件排除的人和关掉模拟同学时的离线同学不上刻度。
+  const WEIGHT = { dist: 0.35, free: 0.30, will: 0.20, credit: 0.15 }
+  const FACTOR = { dist: '距离', free: '空闲', will: '意愿', credit: '信用' }
+  const RULER_TEXT = '按综合分从高到低排。分数线以上是已经问过的人，每轮最多 3 人；线下的人按名次等下一轮。同分时离取货点近的先问。不在范围的人不参与排序，只写类别。'
+  const STATUS = {
+    ok: '已报价', chosen: '已选中', wait: '等待答复', bad: '已婉拒', late: '超时未回', end: '邀请已结束'
+  }
+  let rulerKey = ''
+  let rulerPin = ''
+  let rulerHover = ''
+  let rulerScroll = 0
+  let rulerOnly = false
+  let rulerOutOpen = false
+
+  function rulerData(t) {
+    const ph = t.phase || 1
+    const rounds = (t.rounds || []).filter(r => (r.phase ?? 1) === ph)
+    const rows = t.match?.rows || []
+    const byId = new Map(rows.map(r => [r.id, r]))
+    const asked = []
+    const seen = new Set()
+    for (const r of rounds) {
+      const list = r.invited.filter(id => !seen.has(id)).map(id => {
+        const c = cand(t, id), row = byId.get(id)
+        return { id, round: r.no, c, score: c?.score ?? row?.score ?? 0, factors: c?.factors || row?.factors || {}, distance: row?.distance }
+      })
+      list.sort((a, b) => b.score - a.score || (a.distance ?? Infinity) - (b.distance ?? Infinity))
+      for (const x of list) { asked.push(x); seen.add(x.id) }
+    }
+    const below = [], out = {}, offline = [], before = []
+    for (const row of rows) {
+      if (seen.has(row.id)) continue
+      if (row.invited) { before.push(row); continue }
+      if (row.blocked) { (out[row.excluded] ||= []).push(row); continue }
+      if (!state.standIns && !row.online) { offline.push(row); continue }
+      below.push({ id: row.id, score: row.score ?? 0, factors: row.factors || {}, distance: row.distance })
+    }
+    const latest = rounds.at(-1)
+    return { rounds, latest, asked, below, out, offline, before, ref: asked.at(-1) || null }
+  }
+  function askedState(t, x) {
+    const c = x.c
+    if (!c) return 'end'
+    if (t.helper === x.id || c.status === 'selected') return 'chosen'
+    if (c.status === 'offered') return 'ok'
+    if (c.status === 'pending') return 'wait'
+    if (c.status === 'declined') return 'bad'
+    if (c.timeout) return 'late'
+    return 'end'
+  }
+  // a 比 b 强在哪：按加权分差找贡献最大的因子
+  function edge(a, b) {
+    let best = null
+    for (const k of Object.keys(WEIGHT)) {
+      const av = Number(a.factors?.[k]) || 0, bv = Number(b.factors?.[k]) || 0
+      const d = WEIGHT[k] * (av - bv)
+      if (d > 0 && (!best || d > best.d)) best = { k, d, av, bv }
+    }
+    return best
+  }
+  function whyGap(x, d) {
+    const next = d.below[0], ref = d.ref
+    if (x.round) {
+      const head = '第 ' + x.round + ' 轮邀请'
+      if (!next) return head + '，可问的人都在线上了'
+      if (x.score > next.score) {
+        const k = edge(x, next)
+        return head + '，比线下第一位高 ' + (x.score - next.score) + ' 分' + (k ? '，主要胜在' + FACTOR[k.k] + '（' + k.av + ' 对 ' + k.bv + '）' : '')
+      }
+      if (x.score === next.score) return head + '，和线下第一位同分，' + ((x.distance ?? Infinity) < (next.distance ?? Infinity) ? '离取货点更近' : '名单顺序靠前')
+      return head + '，当时线下的人还不能问'
+    }
+    if (!ref) return '还没有开始邀请'
+    if (x.score < ref.score) {
+      const k = edge(ref, x)
+      return '比分数线低 ' + (ref.score - x.score) + ' 分' + (k ? '，主要差在' + FACTOR[k.k] + '（' + k.bv + ' 对线上 ' + k.av + '）' : '')
+    }
+    if (x.score === ref.score) return '和分数线同分，' + ((x.distance ?? Infinity) > (ref.distance ?? Infinity) ? '离取货点更远，排在后面' : '按名单顺序排在后面')
+    return '本轮开始后才可以问，下一轮优先'
+  }
+  function rulerRow(t, x, d, i, gapPx) {
+    const st = x.round ? askedState(t, x) : ''
+    const cur = x.round && x.round === d.latest?.no
+    const sim = x.round ? !!x.c?.simulated : !!(state.standIns && !state.online.includes(x.id))
+    const cls = 'm15RRow' + (st ? ' m15St-' + st : ' m15RBelow') + (cur ? ' m15RCur' : x.round ? ' m15RPast' : '') + (sim ? ' m15RSim' : '')
+    const label = nameOf(x.id) + '，第 ' + (i + 1) + ' 名，综合 ' + x.score + (st ? '，' + STATUS[st] : '')
+    return '<button type="button" class="' + cls + '" data-a="m15Rank" data-id="' + e(x.id) + '" data-n="' + (i + 1) + '"' +
+      (gapPx ? ' style="--m15gap:' + gapPx + 'px"' : '') + ' aria-pressed="' + (cur && expandedId === x.id) + '" aria-label="' + e(label) + '">' +
+      '<i class="m15Dot" aria-hidden="true"></i><span class="m15RName">' + e(nameOf(x.id)) + '</span><b class="mono">' + e(x.score) + '</b></button>'
+  }
+  const gapOf = (a, b) => { const diff = Math.abs(a - b); return diff >= 3 ? Math.min(12, Math.round((diff - 2) * 1.5)) : 0 }
+  function rulerHtml(t) {
+    const d = rulerData(t)
+    const total = d.asked.length + d.below.length
+    let html = ''
+    let prev = null, roundNo = null, i = 0
+    for (const x of d.asked) {
+      if (x.round !== roundNo) {
+        roundNo = x.round
+        html += '<div class="m15RMark' + (x.round === d.latest?.no ? ' m15RCur' : '') + '">第 ' + x.round + ' 轮</div>'
+        prev = null
+      }
+      html += rulerRow(t, x, d, i++, prev ? gapOf(prev.score, x.score) : 0)
+      prev = x
+    }
+    if (d.ref) {
+      const tie = d.below[0] && d.below[0].score === d.ref.score
+      html += d.below.length
+        ? '<div class="m15RLine"><span>分数线 <b class="mono">' + e(d.ref.score) + '</b></span>' + (tie ? '<small>同分时离得近的先问</small>' : '') + '</div>'
+        : '<div class="m15RLine done"><span>已问完全部 ' + d.asked.length + ' 人</span></div>'
+    }
+    prev = null
+    for (const x of d.below) {
+      html += rulerRow(t, x, d, i++, prev ? gapOf(prev.score, x.score) : 0)
+      prev = x
+    }
+    if (!total) {
+      html += '<div class="m15REmpty">' + (Object.keys(d.out).length ? '0 人符合条件<br>没有打扰任何人' : d.offline.length ? '在线的同学里<br>暂时没人可问' : '暂时没人可问') + '</div>'
+    }
+    const outN = Object.values(d.out).reduce((s, l) => s + l.length, 0)
+    let foot = ''
+    if (outN) {
+      foot += '<details class="m15ROut"' + (rulerOutOpen ? ' open' : '') + '><summary>不在范围 ' + outN + ' 人</summary>' +
+        Object.entries(d.out).map(([k, l]) => '<p><b>' + e(EXCLUDE[k] || '暂不邀请') + ' ' + l.length + '</b>　' + e(l.map(r => nameOf(r.id)).join('、')) + '</p>').join('') + '</details>'
+    }
+    if (d.offline.length) foot += '<div class="m15RNote">离线未参与 ' + d.offline.length + ' 人</div>'
+    if (d.before.length) foot += '<div class="m15RNote">之前已问过 ' + d.before.length + ' 人</div>'
+    return '<aside class="m15Ruler" aria-label="派单名次">' +
+      '<div class="m15RHead"><b>名次</b><small>' + total + ' 人可问</small>' + info(RULER_TEXT, '名次怎么排') + '</div>' +
+      '<div class="m15RList"><div class="m15RAxis">' + html + '</div></div>' +
+      (foot ? '<div class="m15RFoot">' + foot + '</div>' : '') + '</aside>'
+  }
+
+  // ---------- 名次尺浮层：悬浮看概况，点击固定；轮询重绘后按 id 恢复 ----------
+  function tipEl() {
+    let el = document.getElementById('m15RTip')
+    if (!el) {
+      el = document.createElement('div')
+      el.id = 'm15RTip'
+      el.className = 'm15RTip'
+      el.setAttribute('role', 'tooltip')
+      document.body.append(el)
+    }
+    return el
+  }
+  function hideRulerTip() {
+    rulerHover = ''
+    rulerPin = ''
+    const el = document.getElementById('m15RTip')
+    if (el) el.classList.remove('show')
+    for (const b of document.querySelectorAll('.m15RRow.pinned')) b.classList.remove('pinned')
+  }
+  function showRulerTip(id) {
+    const t = state?.task
+    const btn = document.querySelector('.m15RRow[data-id="' + CSS.escape(id) + '"]')
+    if (!t || !btn) { hideRulerTip(); return }
+    const d = rulerData(t)
+    const x = d.asked.find(a => a.id === id) || d.below.find(a => a.id === id)
+    if (!x) { hideRulerTip(); return }
+    const st = x.round ? askedState(t, x) : ''
+    const sim = x.round ? !!x.c?.simulated : !!(state.standIns && !state.online.includes(x.id))
+    const el = tipEl()
+    el.innerHTML = '<div class="m15RTipHead"><b>' + e(nameOf(id)) + '</b><span>第 ' + e(btn.dataset.n) + ' 名 · 综合 <b class="mono">' + e(x.score) + '</b></span></div>' +
+      '<p>' + e(whyGap(x, d)) + '</p>' + miniBars(x.factors) +
+      '<small>' + (st ? STATUS[st] + ' · ' : x.round ? '' : '未问 · ') + (sim ? '模拟同学' : '真人') + '</small>'
+    el.classList.add('show')
+    const r = btn.getBoundingClientRect()
+    const w = el.offsetWidth, h = el.offsetHeight
+    let left = r.left - w - 8
+    if (left < 8) left = Math.min(window.innerWidth - w - 8, r.right + 8)
+    const top = Math.max(8, Math.min(window.innerHeight - h - 8, r.top + r.height / 2 - h / 2))
+    el.style.left = Math.round(left) + 'px'
+    el.style.top = Math.round(top) + 'px'
+    for (const b of document.querySelectorAll('.m15RRow.pinned')) b.classList.toggle('pinned', b === btn && rulerPin === id)
+    if (rulerPin === id) btn.classList.add('pinned')
+  }
+  document.addEventListener('mouseover', ev => {
+    const b = ev.target.closest?.('.m15RRow')
+    if (!b || rulerPin) return
+    rulerHover = b.dataset.id
+    showRulerTip(rulerHover)
+  })
+  document.addEventListener('mouseout', ev => {
+    const b = ev.target.closest?.('.m15RRow')
+    if (!b || rulerPin || b.contains(ev.relatedTarget)) return
+    hideRulerTip()
+  })
+  document.addEventListener('focusin', ev => {
+    const b = ev.target.closest?.('.m15RRow')
+    if (!b || (rulerPin && rulerPin !== b.dataset.id)) return
+    rulerHover = b.dataset.id
+    showRulerTip(rulerHover)
+  })
+  document.addEventListener('focusout', ev => {
+    const b = ev.target.closest?.('.m15RRow')
+    if (b && !rulerPin && !ev.relatedTarget?.closest?.('.m15RRow')) hideRulerTip()
+  })
+  document.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape' && (rulerPin || rulerHover)) hideRulerTip()
+  })
+  document.addEventListener('click', ev => {
+    if (!ev.target.closest?.('.m15RRow,#m15RTip')) { if (rulerPin) hideRulerTip() }
+  })
+  document.addEventListener('toggle', ev => {
+    if (ev.target?.classList?.contains('m15ROut')) rulerOutOpen = ev.target.open
+  }, true)
+  // 点地图上非本轮的同学时收起右栏展开卡，避免左右指的不是同一个人
+  document.addEventListener('click', ev => {
+    const m = ev.target.closest?.('.marker[data-a="locate"]')
+    if (!m || !expandedId || !state?.task) return
+    const r = lastRound(state.task)
+    if (r && r.invited.includes(m.dataset.id)) { expandedId = m.dataset.id } else expandedId = ''
+    $('dock').innerHTML = work(state.task)
+  }, true)
+
+  function clickRank(id) {
+    const t = state?.task
+    const r = t && lastRound(t)
+    if (r && r.invited.includes(id)) {
+      hideRulerTip()
+      toggleCard(id)
+      return
+    }
+    if (rulerPin === id) { hideRulerTip(); return }
+    rulerPin = id
+    showRulerTip(id)
+  }
+
+  function placeRuler(panel) {
+    const space = panel.querySelector('.mapSpace')
+    const t = state.task
+    const show = !!(space && mine && hooked(t) && t.status !== 'draft' && !$('largeMap')?.open)
+    if (!show) { hideRulerTip(); return }
+    const key = t.id + '/' + (t.phase || 1)
+    if (key !== rulerKey) { rulerKey = key; rulerScroll = 0; rulerOutOpen = false; hideRulerTip() }
+    const row = document.createElement('div')
+    row.className = 'm15MapRow' + (rulerOnly ? ' rulerOnly' : '')
+    space.before(row)
+    row.append(space)
+    row.insertAdjacentHTML('beforeend', rulerHtml(t))
+    const list = row.querySelector('.m15RList')
+    if (list) {
+      list.scrollTop = rulerScroll
+      list.addEventListener('scroll', () => { rulerScroll = list.scrollTop })
+    }
+    const zoom = panel.querySelector('.mapTitle [data-a="zoomMap"]')
+    // 窄屏才显示：地图和名次二选一
+    if (zoom) zoom.insertAdjacentHTML('beforebegin', button('m15View', rulerOnly ? '看地图' : '看名次', rulerOnly ? 'map' : 'rank', 'subtle m15Seg'))
+    const keep = rulerPin || rulerHover
+    if (keep) {
+      if (row.querySelector('.m15RRow[data-id="' + CSS.escape(keep) + '"]')) showRulerTip(keep)
+      else hideRulerTip()
+    }
+  }
+
   // ---------- 地图：只高亮本轮，标题说明开关 ----------
   function onMapRefresh(panel) {
     if (!panel || !state) return
@@ -385,10 +643,13 @@
       if (c?.simulated || (!state.online.includes(m.dataset.id) && state.standIns)) m.classList.add('m15Sim')
     }
     const small = panel.querySelector('.mapTitle h2 small')
-    if (small && state.standIns) {
-      small.innerHTML = state.people.length + ' 人 · ' + state.online.length + ' 真人在线 · 模拟同学已开 ' + info(STANDIN_TEXT, '什么是模拟同学')
+    if (small && typeof state.standIns === 'boolean') {
+      small.dataset.standIns = String(state.standIns)
       small.classList.add('m15MapNote')
+      small.innerHTML = state.people.length + ' 人 · ' + state.online.length + ' 真人在线 · 模拟同学' +
+        (state.standIns ? '已开' : '已关') + ' ' + info(STANDIN_TEXT, '什么是模拟同学')
     }
+    placeRuler(panel)
   }
 
   // ---------- 卡片点击：展开并联动地图路线 ----------
@@ -404,20 +665,36 @@
     toggleCard(el.dataset.m15card)
   })
 
-  async function setStandIns(on) {
-    try {
-      await api('campus-settings', { standIns: on })
-      await refresh(true)
-      tip(on ? '已开启模拟同学，正在派单' : '已关闭模拟同学')
-      if (customOpen()) {
-        window.TuntunExt.openDemoDrawer('15')
-        $('drawer').querySelector('[data-a=m15StandIns][data-id=' + (on ? 'on' : 'off') + ']')?.focus()
-      }
-    } catch (err) {
-      tip(err.message || '开关未能保存，请重试')
+  // 开关属于整个校园，单独变化不会推进订单版本。只在地图仍显示旧值时重绘，
+  // 同步已打开的评审抽屉，保留当前标签、焦点和正在填写的委托。
+  function onStateApply() {
+    if (typeof state?.standIns !== 'boolean') return
+    const note = $('mapPanel')?.querySelector('.mapTitle h2 small')
+    if (note && note.dataset.standIns !== String(state.standIns)) refreshMap()
+    for (const btn of document.querySelectorAll('#drawer[open] #extDemoBody [data-a=m15StandIns]')) {
+      btn.setAttribute('aria-pressed', String((btn.dataset.id === 'on') === state.standIns))
     }
   }
-  const customOpen = () => $('drawer')?.open && $('drawer').querySelector('#extDemoBody')
+
+  let savingStandIns = false
+  async function setStandIns(on) {
+    if (savingStandIns) return
+    const token = session
+    savingStandIns = true
+    try {
+      const saved = await api('campus-settings', { standIns: on }, token)
+      if (token !== session || saved.campus !== workspace?.campus) return
+      // 设置接口已确认，先同步校园与当前订单视图，再由心跳推进待派单的委托。
+      workspace.standIns = state.standIns = saved.standIns
+      onStateApply()
+      tip(saved.standIns ? '已开启模拟同学' : '已关闭模拟同学')
+      void refresh(true)
+    } catch (err) {
+      tip(err.message || '开关未能保存，请重试')
+    } finally {
+      savingStandIns = false
+    }
+  }
 
   // ---------- 评审演示抽屉 ----------
   function renderDemo() {
@@ -426,7 +703,7 @@
       '<h3>' + ic('route', 16) + '第 15 题 · 需求匹配评分说明</h3>' +
       '<div class="demoCrit"><div><b>导师现场发 10 条求助，平均 3 轮内有人接</b><div class="extMuted">直接在输入框里发求助。订单栏显示“发起 N 单 · M 单有人接 · 平均 X 轮”，点开看逐单记录。</div></div><span class="badge">35 分</span></div>' +
       '<div class="demoCrit"><div><b>每轮不超过 3 人</b><div class="extMuted">没人报价自动扩圈，最多自动 3 轮，之后由发单人点“再问 3 人”。</div></div><span class="badge">25 分</span></div>' +
-      '<div class="demoCrit"><div><b>排序理由可读</b><div class="extMuted">对话区说明为什么问这几个人；点候选卡看四个因子和意愿拆解；“豚豚协商过程”里有排序明细。</div></div><span class="badge">20 分</span></div>' +
+      '<div class="demoCrit"><div><b>排序理由可读</b><div class="extMuted">地图右侧名次尺：分数线以上是本轮问的人，悬浮线下的人看差在哪；点候选卡看四个因子和意愿拆解；“豚豚协商过程”里有排序明细。</div></div><span class="badge">20 分</span></div>' +
       '<div class="demoCrit"><div><b>说明完整</b><div class="extMuted">一页说明、关键截图与源码包，全程只用虚构校园数据。</div></div><span class="badge badge-muted">20 分</span></div>' +
       '<div class="formulaBox">综合分 = round(0.35 × 距离 + 0.30 × 空闲 + 0.20 × 意愿 + 0.15 × 信用)<br>意愿 = 擅长 40 + 积分档位 35 / 15 / 0 + 历史接单率 × 25</div>' +
     '</div>' +
@@ -449,6 +726,8 @@
       return true
     }
     if (a === 'm15Expand') { toggleCard(id); return true }
+    if (a === 'm15Rank') { clickRank(id); return true }
+    if (a === 'm15View') { rulerOnly = id === 'rank'; hideRulerTip(); refreshMap(); return true }
     if (a === 'm15StandIns') { void setStandIns(id === 'on'); return true }
     if (a === 'm15Summary') {
       window.TuntunExt.openCustomDrawer('派单汇总 · ' + listFor('blue').length + ' 单', summaryHtml(), null, 'ext-m15-summary')
@@ -482,7 +761,7 @@
       if (!x || art.querySelector('.m15Credit')) continue
       const line = document.createElement('p')
       line.className = 'm15Credit'
-      line.innerHTML = '信用 <b class="mono">' + e(x.credit) + '</b>' + (x.newbie ? '（新手按 70 计）' : '') + ' · 历史接单 <b class="mono">' + Math.round(x.acceptRate * 100) + '%</b><small>（虚拟历史）</small>'
+      line.innerHTML = (window.TuntunCredit ? '' : '信用 <b class="mono">' + e(x.credit) + '</b>' + (x.newbie ? '（新手按 70 计）' : '') + ' · ') + '历史接单 <b class="mono">' + Math.round(x.acceptRate * 100) + '%</b><small>（虚拟历史）</small>'
       art.querySelector('p')?.after(line)
     }
   }
@@ -497,6 +776,7 @@
     tabLabel: '15 · 需求匹配',
     title: '第 15 题 · 需求匹配',
     onMapRefresh,
+    onStateApply,
     onClick,
     onCustomDrawerRefresh,
     onPeopleDrawer,

@@ -48,7 +48,7 @@ const SKILL_PRESETS = [
   ['带饭', '快递', '还书', '其他']
 ]
 
-// 确定性基准信用分与历史接单意愿率（与第 14 题规则和原型保持一致）
+// 15 单题构建的固定信用分。统一站按第 14 题规则实时计算，分数不同属预期。
 const CREDIT_MAP = {
   blue: 93, agent1: 87, agent2: 94, agent3: 98, agent4: 85, agent5: 88,
   agent6: 89, agent7: 91, agent8: 76, agent9: 84, agent10: 90, agent11: 70,

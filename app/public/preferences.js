@@ -46,8 +46,8 @@ function prefFields(p){
 }
 function settings(text=''){
  const d=$('prefs')
- d.innerHTML=`<form id="prefsForm" data-version="${state.preferencesVersion}">
- <div class="miniHead"><h2 id="prefsTitle">${avatar(site)} 我的豚豚 · ${e(site.name)}</h2>${closeButton()}</div>
+ d.innerHTML=`<div class="miniHead"><h2 id="prefsTitle">${avatar(site)} 我的豚豚 · ${e(site.name)}</h2>${closeButton()}</div>
+ <form id="prefsForm" data-version="${state.preferencesVersion}">
  <div class="prefsBody">
  <div class="prefChat"><div class="prefTitle">${ic('chat',17)} 用一句话调整偏好</div>
  <p>按已保存的偏好预览，可继续补充。确认后再保存。</p>
@@ -105,7 +105,13 @@ async function savePreferences(){
  try{
   const preferences=getPreferences()
   await write('preferences',{preferences,preferencesVersion:Number(form.dataset.version)})
-  if(form.isConnected)$('prefs').close()
+  if(!form.isConnected)return
+  form.dataset.version=state.preferencesVersion
+  if(form.dataset.privacyDirty){
+   $('privacyTab').click()
+   return tip('接单偏好已保存，隐私边界尚未保存')
+  }
+  if(!form.closest('[hidden]'))$('prefs').close()
   tip('已保存你的接单偏好')
  }catch(err){tip(err.message)}
  finally{form.removeAttribute('aria-busy')}

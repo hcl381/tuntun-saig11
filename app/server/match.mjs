@@ -86,7 +86,7 @@ export function match_reasonText({ distance, duration, available, skilled, kind,
   parts.push(available === false ? '不在常用时段' : available ? '该时段空闲' : '时间待定')
   parts.push(skilled ? `擅长${kind}` : `不常做${kind}`)
   if (Number.isFinite(fee)) parts.push(fee >= minFee ? '积分够底价' : `积分比底价少 ${minFee - fee}`)
-  parts.push(newbie ? '新手信用按 70 计' : `信用 ${credit}`)
+  parts.push(newbie ? `新手信用按 ${credit} 计` : `信用 ${credit}`)
   return parts.join('，')
 }
 

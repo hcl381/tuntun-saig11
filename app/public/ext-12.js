@@ -61,6 +61,7 @@
 
   let guardState = null
   let draftSettings = null
+  let draftBase = null
   let activePeer = ''
   let lastFetchAt = 0
   let fetching = null
@@ -116,10 +117,12 @@
     if (!token) return null
     const nowTs = Date.now()
     if (!force && !target && guardState && nowTs - lastFetchAt < 3500) return guardState
-    if (fetching && !target) return fetching
+    if (!force && fetching && !target) return fetching
     const req = guardPost('state', target ? { target } : {})
       .then(data => {
         if (token !== getAuthToken()) return null
+        // 打开面板前后的并发读取可能晚于保存完成，旧策略不能覆盖保存回执。
+        if (guardState && data.policy < guardState.policy) return target ? data : null
         guardState = data
         const active = new Set((data.pendingApprovals || []).map(approvalKey))
         for (const key of choiceSelections.keys()) {
@@ -129,9 +132,7 @@
           }
         }
         lastFetchAt = Date.now()
-        if (!draftSettings && data.settings) {
-          draftSettings = cloneSettings(data.settings)
-        }
+        if (!draftSettings && data.settings) startPrivacyDraft(data)
         return data
       })
       .finally(() => {
@@ -382,7 +383,7 @@
 
     return '' +
       '<div class="prefSection" id="guardPrivacySec">' +
-        '<div class="prefTitle"><span class="extTitleGroup">' + ic('shield', 16) + ' 隐私边界设置</span><span class="badge mono">策略 v' + e(guardState.policy) + '</span></div>' +
+        '<div class="prefTitle"><span class="extTitleGroup">' + ic('shield', 16) + ' 隐私边界设置</span><span class="badge mono">策略 v' + e(draftBase?.policy ?? guardState.policy) + '</span></div>' +
         '<div class="guardHintLine">可以说：豚豚直接答复或对他人可见 · 先问我：生成主人待办，允许后仅本单单次透露 · 不能说：直接拒绝，档案与接口一律隐藏</div>' +
         '<div>' + rows + decisionLockRow + '</div>' +
         '<div class="skills">' +
@@ -417,6 +418,59 @@
       '</div>'
   }
 
+  // 将两页保留在各自的滚动区，切换时不重建编辑中的内容。
+  function mountPrefsTabs(form) {
+    form.insertAdjacentHTML('beforebegin',
+      '<div class="prefTabs" role="tablist" aria-label="我的豚豚">' +
+        '<button type="button" role="tab" id="prefsTab" aria-controls="prefsPanel">' + ic('task', 16) + ' 接单偏好</button>' +
+        '<button type="button" role="tab" id="privacyTab" aria-controls="guardPrefsMount">' + ic('shield', 16) + ' 隐私边界</button>' +
+      '</div>' +
+      '<section id="prefsPanel" role="tabpanel" aria-labelledby="prefsTab"></section>' +
+      '<section id="guardPrefsMount" class="prefsBody" role="tabpanel" aria-labelledby="privacyTab"></section>')
+    $('prefsPanel').append(form)
+    const tabs = [$('prefsTab'), $('privacyTab')]
+    function select(current) {
+      for (const tab of tabs) {
+        const active = tab === current
+        tab.setAttribute('aria-selected', String(active))
+        tab.tabIndex = active ? 0 : -1
+        $(tab.getAttribute('aria-controls')).hidden = !active
+      }
+    }
+    for (const tab of tabs) {
+      tab.onclick = () => select(tab)
+      tab.onkeydown = ev => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(ev.key)) return
+        ev.preventDefault()
+        const next = ev.key === 'Home' ? tabs[0] : ev.key === 'End' ? tabs[1] : tabs.find(t => t !== tab)
+        select(next)
+        next.focus()
+      }
+    }
+    select(tabs[0])
+    return $('guardPrefsMount')
+  }
+
+  // 策略版本随草稿固定。后台轮询的新版本不能替旧草稿通过并发校验。
+  function startPrivacyDraft(snapshot) {
+    draftBase = snapshot?.settings ? { policy: snapshot.policy, settings: cloneSettings(snapshot.settings) } : null
+    draftSettings = draftBase ? cloneSettings(draftBase.settings) : null
+    trackPrivacyDraft()
+  }
+
+  function applySavedPolicy(saved) {
+    if (guardState.policy > saved.policy) return
+    guardState = { ...guardState, policy: saved.policy, settings: saved.settings, pendingApprovals: [] }
+    startPrivacyDraft(saved)
+  }
+
+  function trackPrivacyDraft() {
+    const form = $('prefsForm')
+    if (!form || !draftBase) return
+    if (JSON.stringify(draftSettings) === JSON.stringify(draftBase.settings)) delete form.dataset.privacyDirty
+    else form.dataset.privacyDirty = 'true'
+  }
+
   function refreshPrefsMount() {
     const mount = $('guardPrefsMount')
     if (!mount) return
@@ -425,6 +479,7 @@
       el.onchange = () => {
         if (!draftSettings) return
         draftSettings[el.dataset.guardOpt] = el.checked
+        trackPrivacyDraft()
       }
     })
     mount.querySelectorAll('[data-guard-spot]').forEach(el => {
@@ -435,6 +490,7 @@
         if (el.checked) set.add(spot)
         else set.delete(spot)
         draftSettings.spots = ['A', 'B'].filter(k => set.has(k))
+        trackPrivacyDraft()
       }
     })
   }
@@ -621,7 +677,7 @@
   function checkSession() {
     if (watchToken === getAuthToken()) return
     watchToken = getAuthToken()
-    guardState = draftSettings = fetching = editingSpend = null
+    guardState = draftBase = draftSettings = fetching = editingSpend = null
     choiceSelections.clear()
     spendDrafts.clear()
     document.querySelectorAll('[data-spend-key]').forEach(el => { el.value = '' })
@@ -824,7 +880,7 @@
           '<span class="badge">25 分</span>' +
           '<div class="demoActs">' +
             '<button type="button" data-a="guardAskOpen" data-id="' + e(samplePeer.id) + '">和 ' + e(samplePeer.owner) + ' 的豚豚聊天</button>' +
-            '<button type="button" data-a="settings">打开我的豚豚 · 隐私边界与待办</button>' +
+            '<button type="button" data-a="settings" data-id="privacy">打开我的豚豚 · 隐私边界与待办</button>' +
           '</div>' +
         '</div>' +
 
@@ -849,9 +905,10 @@
   async function handleAction(action, id, btn) {
     if (action === 'guardSetLevel') {
       const [field, val] = String(id || '').split('|')
-      if (!draftSettings && guardState?.settings) draftSettings = cloneSettings(guardState.settings)
+      if (!draftSettings && guardState?.settings) startPrivacyDraft(guardState)
       if (draftSettings && ['nickname', 'food', 'free', 'building'].includes(field)) {
         draftSettings[field] = val
+        trackPrivacyDraft()
         refreshPrefsMount()
       }
       return true
@@ -859,18 +916,22 @@
 
     if (action === 'guardSaveSettings') {
       if (!draftSettings || !guardState) return true
-      btn.disabled = true
+      const panel = $('guardPrivacySec')
+      panel.inert = true
       try {
-        const res = await guardPost('settings', { settings: draftSettings, policy: guardState.policy })
-        draftSettings = cloneSettings(res.settings)
-        await loadGuardState('', true)
+        const res = await guardPost('settings', { settings: draftSettings, policy: draftBase.policy })
+        applySavedPolicy(res)
         refreshPrefsMount()
         renderDockPending()
         tip('已保存边界，旧未完成授权已失效')
+        loadGuardState('', true).then(() => {
+          refreshPrefsMount()
+          renderDockPending()
+        }).catch(() => {})
       } catch (err) {
-        tip(err.message)
+        tip(err.status === 409 ? '隐私边界已在其他页面修改。请重新打开「我的豚豚」核对后再保存。' : err.message)
       } finally {
-        btn.disabled = false
+        panel.inert = false
       }
       return true
     }
@@ -1035,7 +1096,7 @@
         const next = cloneSettings(cur.settings)
         next.strict = !next.strict
         const saved = await guardPost('settings', { settings: next, policy: cur.policy })
-        draftSettings = cloneSettings(saved.settings)
+        applySavedPolicy(saved)
         await loadGuardState('', true)
         const box = $('guardDemoAntiOut')
         if (box) {
@@ -1133,18 +1194,19 @@
     },
 
     onPrefsOpen(body) {
-      if (!body || body.querySelector('#guardPrefsMount')) return
-      const mount = document.createElement('div')
-      mount.id = 'guardPrefsMount'
-      const note = body.querySelector('.prefNote')
-      if (note) body.insertBefore(mount, note)
-      else body.append(mount)
-      draftSettings = guardState?.settings ? cloneSettings(guardState.settings) : null
+      const form = body.closest('#prefsForm')
+      if (!form || $('guardPrefsMount')) return
+      checkSession()
+      const mount = mountPrefsTabs(form)
+      startPrivacyDraft(guardState)
       refreshPrefsMount()
       loadGuardState('', true).then(data => {
-        if (data?.settings) draftSettings = cloneSettings(data.settings)
+        if (!mount.isConnected || !data?.settings || form.dataset.privacyDirty) return
+        startPrivacyDraft(data)
         refreshPrefsMount()
-      }).catch(() => {})
+      }).catch(err => {
+        if (!guardState) mount.textContent = err.message + '，请稍后重新打开。'
+      })
     },
 
     onPeopleDrawer(body) {
@@ -1192,6 +1254,11 @@
     },
 
     onClick(a, id, btn) {
+      if (a === 'settings' && id === 'privacy') {
+        settings()
+        $('privacyTab').click()
+        return true
+      }
       if (typeof a === 'string' && a.startsWith('guard')) {
         void handleAction(a, id, btn)
         return true

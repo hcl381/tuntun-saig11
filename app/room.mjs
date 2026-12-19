@@ -48,7 +48,7 @@ export async function room(request,env,ctx,createEngine) {
     const isGuardExt=path.startsWith('/api/guard/')&&typeof room.guardApi==='function'
     const match15=room.matchHooks??null
     if(!isGuardExt&&!['POST /api/login','POST /api/logout','POST /api/action','POST /api/presence','GET /api/status',
-        'GET /api/state','POST /api/preferences','POST /api/preferences/parse',...(match15?['POST /api/campus-settings']:[])].includes(command)){
+        ...(room.credit?['GET /api/credit']:[]),'GET /api/state','POST /api/preferences','POST /api/preferences/parse',...(match15?['POST /api/campus-settings']:[])].includes(command)){
       fail(404,'接口或方法无效')
     }
     const data=post?await body():{}
@@ -100,10 +100,14 @@ export async function room(request,env,ctx,createEngine) {
         cursor=page.truncated?page.cursor:undefined
       }while(cursor)
       let revision=0
-      const entries=new Map(),offeredBy=new Map()
+      const entries=new Map(),offeredBy=new Map(),creditRows=[]
       await Promise.all(rows.map(async row=>{
         const orderId=row.key.slice(orderPrefix.length)
         const meta=row.customMetadata
+        // 信用按校园汇总，即使当前身份看不到整单，也只需读取摘要。
+        if(room.credit&&meta?.credit&&meta.stage!=='deleted'){
+          try{creditRows.push(JSON.parse(decodeURIComponent(meta.credit)))}catch{}
+        }
         if(meta?.offered)offeredBy.set(orderId,meta.offered.split(','))
         if(meta?.revision){
           const mine=meta.audience.split(',').includes(me)
@@ -131,9 +135,9 @@ export async function room(request,env,ctx,createEngine) {
         }
         const {order,object}=await readEntry(row)
         if(!meta?.revision&&visible(order).includes(me))revision+=order.revision
-        entries.set(orderId,{order,object})
+        entries.set(orderId,{order,object,hasCredit:!!meta?.credit})
       }))
-      return {entries,revision,offeredBy}
+      return {entries,revision,offeredBy,creditRows}
     }
     // 他在其他单里已报价、还没结的单数（不含本单）
     function offeredFor(offeredBy,except){
@@ -144,7 +148,13 @@ export async function room(request,env,ctx,createEngine) {
       }
       return counts
     }
-    const hookContext=(orderId,offeredBy)=>match15?{standIns:!!status.standIns,campus:status.campus,offered:offeredFor(offeredBy,orderId)}:{}
+    // 一次列表读取对应一个一致快照。写入后重新列出，信用随新索引重算。
+    const creditOf=idx=>idx.credit??=room.credit.compute(idx.creditRows,Date.now())
+    const dispatchOf=idx=>idx.dispatch??=room.credit.dispatchMap(creditOf(idx))
+    const hookContext=(orderId,idx)=>match15?{
+      standIns:!!status.standIns,campus:status.campus,offered:offeredFor(idx.offeredBy,orderId),
+      ...(room.credit?{credit:dispatchOf(idx)}:{})
+    }:{}
     function workload(entries,except){
       const busy={}
       for(const [orderId,{order}] of entries){
@@ -161,7 +171,8 @@ export async function room(request,env,ctx,createEngine) {
     function checkExpiry(){
       if(Date.now()>=status.expiresAt)fail(401,'登录已失效，请重新登录')
     }
-    async function change(orderId,entries,offeredBy){
+    async function change(orderId,idx){
+      const {entries}=idx
       const entry=entries.get(orderId)
       if(!entry&&(data.type!=='parse'||data.version!==0))fail(404,'订单不存在')
       let {order,object}=entry||{order:{owner:me,revision:0,state:null}}
@@ -172,10 +183,17 @@ export async function room(request,env,ctx,createEngine) {
         if(data.type==='reset'&&(owner!==me||state?.task?.status!=='draft'))fail(403,'只能撤销自己尚未发出的草稿')
       }
       if(open(order))conflict()
+      // 上线前已签收的旧单没有摘要，补评不追计。未签收的旧单可从下一次状态更新起计入。
+      const signedBeforeCredit=!entry?.hasCredit&&['rating','done'].includes(state?.task?.status)
       const orderKey=orderPrefix+orderId
       async function save(changes){
         checkExpiry()
         if(changes.state)await verify()
+        // 以原双签约定为准，防止已定局的违约因进入待重签阶段而消失。
+        if(room.credit&&changes.state&&data.type==='revise'&&state?.task?.status==='agreed'&&
+            state.task.deadlineAt!=null&&Date.now()>=state.task.deadlineAt){
+          fail(409,'已到约定截止时间，不能再改约。请按原约定继续取货、送达。')
+        }
         const next={...order,...changes,revision:order.revision+1}
         const stage=next.deleted?'deleted':next.state?.task?.status||'creating'
         const metadata={revision:String(next.revision),audience:visible(next).join(','),stage}
@@ -196,6 +214,16 @@ export async function room(request,env,ctx,createEngine) {
             if(idle&&(t.roundsExhausted||['hard','late'].includes(t.stuck?.kind)))metadata.full='1'
           }
         }
+        if(room.credit&&!signedBeforeCredit&&next.state?.task&&!next.deleted){
+          const rec=room.credit.fromOrder(orderId,next.state)
+          if(rec){
+            metadata.credit=encodeURIComponent(JSON.stringify(rec))
+            if(bytes(JSON.stringify(metadata)).length>=2048){
+              delete metadata.credit
+              console.warn('信用摘要超出订单元数据上限，已跳过')
+            }
+          }
+        }
         const result=await write(orderKey,next,object,metadata)
         if(!result)conflict()
         object=result
@@ -208,7 +236,7 @@ export async function room(request,env,ctx,createEngine) {
           .then(()=>{claimed=true}).catch(error=>{blocked=error;throw error})
       }
       const engine=createEngine(env,beforeModel)
-      engine.restoreState(state,online,{id:orderId,owner,busy:workload(entries,orderId),preferences,privacy:room.guardApi?privacyMap:null,auditAdvice,now,...hookContext(orderId,offeredBy)})
+      engine.restoreState(state,online,{id:orderId,owner,busy:workload(entries,orderId),preferences,privacy:room.guardApi?privacyMap:null,auditAdvice,now,...hookContext(orderId,idx)})
       try{
         if(pulse)engine.presence(online,()=>{})
         else await engine.act(data,me,()=>{})
@@ -228,6 +256,10 @@ export async function room(request,env,ctx,createEngine) {
     }
     const invite=pulse&&!data.leave
     let index=await listOrders(action||invite)
+    if(path==='/api/credit'){
+      checkExpiry()
+      return reply(room.credit.view(creditOf(index),me))
+    }
     if(action){
       const current=index.entries.get(data.orderId)?.order
       const task=current?.state?.task
@@ -240,9 +272,9 @@ export async function room(request,env,ctx,createEngine) {
         await withHelper(actor,async()=>{
           // 等到拿到帮手租约才读最新工作量，防止两张单分别读到同一个剩余名额。
           const fresh=await listOrders(true)
-          await change(data.orderId,fresh.entries,fresh.offeredBy)
+          await change(data.orderId,fresh)
         })
-      }else await change(data.orderId,index.entries,index.offeredBy)
+      }else await change(data.orderId,index)
       index=await listOrders(false)
     }else if(invite){
       // 同一心跳最多补邀一单，下一轮继续。跳过已在模型处理中的单，不重复提交。
@@ -251,7 +283,7 @@ export async function room(request,env,ctx,createEngine) {
         const {order}=entry
         if(open(order)||order.state?.task?.status!=='matching')continue
         try{
-          if(!await change(orderId,index.entries,index.offeredBy))continue
+          if(!await change(orderId,index))continue
         }catch(error){
           if(error.status!==409)throw error
         }
@@ -264,11 +296,21 @@ export async function room(request,env,ctx,createEngine) {
     for(const [orderId,{order,summary}] of index.entries){
       if(summary||!order?.state?.task||!visible(order).includes(me))continue
       const engine=createEngine(env)
-      engine.restoreState(order.state,online,{id:orderId,owner:order.owner,preferences,privacy:room.guardApi?privacyMap:null,auditAdvice,now:Date.now(),busy:workload(index.entries,orderId),...hookContext(orderId,index.offeredBy)})
+      engine.restoreState(order.state,online,{id:orderId,owner:order.owner,preferences,privacy:room.guardApi?privacyMap:null,auditAdvice,now:Date.now(),busy:workload(index.entries,orderId),...hookContext(orderId,index)})
       const {version,task,messages,inference}=engine.snapshot(me)
-      if(task)orders.push({version,task,messages,inference,pending:open(order)})
+      if(!task)continue
+      const creditVerdict=room.credit&&(me===order.owner||me===task.helper)
+        ?room.credit.verdict(creditOf(index),orderId):null
+      orders.push({version,task,messages,inference,pending:open(order),...(creditVerdict?{creditVerdict}:{})})
     }
     orders.sort((a,b)=>a.task.id.localeCompare(b.task.id))
+    if(room.credit&&status.matchInfo){
+      const scores=dispatchOf(index)
+      status.matchInfo=Object.fromEntries(Object.entries(status.matchInfo).map(([id,info])=>{
+        const {score,newbie}=scores[id]
+        return [id,{...info,credit:score,newbie}]
+      }))
+    }
     return reply({...status,serverNow:Date.now(),revision:index.revision+status.preferencesVersion,orders})
   }catch(error){
     if([400,401,403,404,405,409,410,413,422,429,502,504].includes(error.status))return reply({error:error.message},error.status)

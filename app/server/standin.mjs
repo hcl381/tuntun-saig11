@@ -54,7 +54,7 @@ export function standin_createHooks(deps) {
     const newbie = !!x?.credit?.isNewbie
     return {
       acceptRate: Number.isFinite(x?.acceptRate) ? x.acceptRate : 0.75,
-      credit: newbie ? 70 : match_clamp(Number.isFinite(x?.credit?.score) ? x.credit.score : 85),
+      credit: match_clamp(Number.isFinite(x?.credit?.score) ? x.credit.score : 85),
       newbie
     }
   }
@@ -78,8 +78,11 @@ export function standin_createHooks(deps) {
     },
     freeText: standin_freeText,
     // 硬条件 + 四因子。a 为引擎 assess 的结果（同一套偏好与路程）
-    evaluate({ id, a, kind, fee, minFee, start, end }) {
-      const { acceptRate, credit, newbie } = info(id)
+    evaluate({ id, a, kind, fee, minFee, start, end, credit: given }) {
+      const base = info(id)
+      const { acceptRate } = base
+      const newbie = given ? !!given.newbie : base.newbie
+      const credit = given ? given.score : base.credit
       let excluded = null
       if (a.paused) excluded = 'paused'
       else if (a.full) excluded = 'full'

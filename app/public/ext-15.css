@@ -1,0 +1,79 @@
+/* 第 15 题 · 名次尺（地图面板右侧一列）
+   只用 11 的主题变量和 ext-kit.css 的三组状态色，阴影沿用 .infoPop，不引入新字体。 */
+.m15MapRow{flex:1;min-height:0;display:flex}
+.m15MapRow .mapSpace{flex:1;min-width:0}
+.m15Ruler{width:138px;flex:none;display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--line);background:#fff;font-size:12px}
+.m15RHead{display:flex;align-items:center;gap:5px;padding:7px 8px 6px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.m15RHead b{font-size:13px;color:var(--ink)}
+.m15RHead small{font-size:11px;color:var(--muted)}
+.m15RHead .infoTip{margin-left:auto}
+.m15RList{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.m15RAxis{position:relative;padding:2px 0 10px}
+.m15RAxis:before{content:'';position:absolute;left:14px;top:0;bottom:0;width:2px;background:var(--line)}
+.m15RMark{position:relative;font-size:11px;color:var(--muted);padding:7px 8px 2px 26px}
+.m15RMark.m15RCur{color:var(--blue);font-weight:600}
+.m15RRow{position:relative;display:grid;grid-template-columns:10px minmax(0,1fr) auto;align-items:center;gap:7px;width:100%;min-height:23px;margin-top:var(--m15gap,0);padding:1px 8px 1px 10px;border-radius:0;background:none;color:var(--ink);font-size:12.5px;font-weight:500;text-align:left;cursor:default}
+.m15RRow.m15RCur{cursor:pointer}
+.m15RRow:hover,.m15RRow:focus-visible,.m15RRow.pinned{background:var(--soft)}
+.m15RRow[aria-pressed="true"]{background:var(--tint);color:var(--blue);font-weight:650}
+.m15RRow.m15RPast{color:var(--muted)}
+.m15RRow.m15RBelow b{color:var(--muted)}
+.m15RName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.m15RRow b{font-size:12px;font-weight:600}
+.m15Dot{position:relative;z-index:1;width:10px;height:10px;border-radius:50%;border:2px solid #c7d5df;background:#fff;box-sizing:border-box}
+.m15St-ok .m15Dot,.m15St-chosen .m15Dot{border-color:var(--ok-ink);background:var(--ok-ink)}
+.m15St-wait .m15Dot{border-color:var(--blue);background:var(--blue)}
+.m15St-bad .m15Dot{border-color:var(--bad-ink)}
+.m15St-late .m15Dot{border-color:var(--warn-ink)}
+.m15St-end .m15Dot{border-color:var(--muted)}
+.m15RRow.m15RSim .m15Dot{outline:1.5px dashed var(--muted);outline-offset:1.5px}
+.m15RRow.m15RPast .m15Dot{opacity:.6}
+.m15RLine{position:relative;z-index:1;margin:6px 0 5px;border-top:2px solid var(--blue);background:#fff}
+.m15RLine span{display:block;padding:2px 8px 0 10px;font-size:11.5px;color:var(--blue);font-weight:600}
+.m15RLine small{display:block;padding:0 8px 0 10px;font-size:10.5px;line-height:1.35;color:var(--muted)}
+.m15RLine.done{border-top-style:dashed}
+.m15REmpty{position:relative;z-index:1;margin:14px 8px;padding:8px;border-radius:9px;background:var(--soft);color:var(--muted);font-size:11.5px;line-height:1.5;text-align:center}
+.m15RFoot{display:grid;gap:3px;padding:6px 8px 7px 10px;border-top:1px solid var(--line);background:#f8fbfd;font-size:11.5px;color:var(--muted);max-height:40%;overflow-y:auto}
+.m15ROut summary{cursor:pointer;color:var(--ink)}
+.m15ROut p{margin:4px 0 0;line-height:1.5;overflow-wrap:anywhere}
+.m15ROut p b{font-weight:600;color:var(--ink)}
+.m15Seg{display:none}
+.m15RTip{position:fixed;z-index:30;left:0;top:0;display:none;width:236px;padding:9px 11px;border-radius:9px;background:#fff;border:1px solid var(--line);box-shadow:0 6px 18px color-mix(in srgb,var(--blue) 8%,transparent);font-size:12px;line-height:1.55;color:var(--ink);pointer-events:none}
+.m15RTip.show{display:block}
+.m15RTipHead{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.m15RTipHead b{font-size:13px}
+.m15RTipHead span{color:var(--muted);white-space:nowrap}
+.m15RTipHead span b{font-size:12px;color:var(--blue)}
+.m15RTip p{margin:4px 0 6px;color:var(--ink)}
+.m15RTip .m15Row2{padding-left:0;grid-template-columns:1fr 1fr;gap:4px 12px}
+.m15RTip small{display:block;margin-top:6px;color:var(--muted);font-size:11px}
+@media(max-width:1100px){
+ .mapTitle .m15Seg{display:inline-flex;margin-left:auto}
+ #mapPanel:has(.m15Seg) .mapTitle .m15Seg~[data-a=zoomMap]{margin-left:0}
+ .m15MapRow .m15Ruler{display:none}
+ .m15MapRow.rulerOnly .mapSpace{display:none}
+ .m15MapRow.rulerOnly .m15Ruler{display:flex;flex:1;width:auto;border-left:0}
+}
+
+/* 以卡片实际可用宽度收紧间距。极长的改价或昵称让操作组整体换行，保留完整分数。 */
+.m15Row1{container-type:inline-size;display:flex;flex-wrap:wrap;row-gap:4px}
+.m15Who,.m15Meta{flex:none}
+.m15Meta{overflow:visible}
+.m15Status{margin-left:auto;max-width:100%;flex-wrap:wrap}
+@container (max-width:540px){
+ .m15Who,.m15Meta{gap:4px}
+ .m15Meta :is(.srcTag,.badge),.m15Diff{padding-inline:4px}
+ .m15Status{gap:3px}
+ .m15Status .m15Btn{padding-inline:5px}
+}
+@media(max-width:1279px){
+ .m15Status{flex-basis:100%}
+}
+
+/* 窄地图将状态另起一行，给“看名次”和“放大”保留点击空间。 */
+.mapTitle:has(.m15MapNote){container-type:inline-size;position:relative}
+@container (max-width:470px){
+ .mapTitle h2:has(.m15MapNote){white-space:nowrap;padding-block:4px 24px}
+ .mapTitle .m15MapNote{position:absolute;bottom:4px;margin-left:0;font-size:11px;letter-spacing:0}
+ .mapTitle>button{margin-bottom:20px}
+}
