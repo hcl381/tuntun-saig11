@@ -338,13 +338,13 @@ export async function handleGuardApi({ request, path, method, env, data, session
       const rate = await guard_rateStatus(db, campus, target, me, effectiveStrict, now)
 
       const [msgRows, propRows] = await db.batch([
-        db.prepare('SELECT id, sender, text, meta_json, created_at FROM tuntun6_guard_msgs WHERE campus=? AND owner=? AND guest=? ORDER BY created_at ASC LIMIT 60')
+        db.prepare('SELECT id, sender, text, meta_json, created_at FROM tuntun6_guard_msgs WHERE campus=? AND owner=? AND guest=? ORDER BY created_at DESC, rowid DESC LIMIT 60')
           .bind(campus, target, me),
         db.prepare('SELECT * FROM tuntun6_guard_approvals WHERE campus=? AND owner=? AND guest=? ORDER BY updated DESC LIMIT 10')
           .bind(campus, target, me)
       ])
 
-      const messages = (msgRows.results || []).map(r => {
+      const messages = (msgRows.results || []).reverse().map(r => {
         let meta = {}
         try { meta = JSON.parse(r.meta_json) } catch {}
         return { id: r.id, sender: r.sender, text: r.text, meta, createdAt: Number(r.created_at) }
@@ -739,7 +739,7 @@ export async function handleGuardApi({ request, path, method, env, data, session
       }
       await guard_saveMsg(
         db, campus, me, row.guest, 'system',
-        '主人已改为公共取餐柜 ' + spot + ' 柜交接（免见面、不透露楼栋），生成第 ' + nextV + ' 版待双方确认。',
+        '主人已改为公共取餐柜 ' + spot + ' 柜交接（免见面、不透露楼栋），生成第 ' + nextV + ' 版。此回执不代表费用已获授权。',
         { kind: 'decide', mode: 'counter_locker', approvalId: id, spot },
         now
       )

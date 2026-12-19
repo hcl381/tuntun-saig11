@@ -118,6 +118,7 @@
     if (fetching && !target) return fetching
     const req = guardPost('state', target ? { target } : {})
       .then(data => {
+        if (token !== getAuthToken()) return null
         guardState = data
         lastFetchAt = Date.now()
         if (!draftSettings && data.settings) {
@@ -380,6 +381,7 @@
   }
 
   function renderDockPending() {
+    showReceipt()
     const dock = $('dock')
     if (!dock) return
     dock.querySelector('.guardDockWrap')?.remove()
@@ -468,7 +470,7 @@
           }
           if (m.sender === 'system') {
             const authTag = m.meta?.authorized ? '<span class="badge badge-ok">单次授权通知</span> ' : ''
-            return '<div class="guardBanner"><span>' + ic('shield', 14) + ' ' + authTag + e(m.text) + '</span><span class="extMuted mono">' + fmtTime(m.createdAt) + '</span></div>'
+            return '<div class="guardBanner"><span>' + ic('shield', 14) + ' ' + authTag + e(m.text.replace('版待双方确认。', '版。此回执不代表费用已获授权。')) + '</span><span class="extMuted mono">' + fmtTime(m.createdAt) + '</span></div>'
           }
           const isLlm = m.meta?.engine === 'qwen4-max'
           const srcTag = isLlm
@@ -519,8 +521,10 @@
         '<button type="button" data-a="people">' + ic('group', 14) + ' 返回同学档案</button>' +
         '<button type="button" data-a="guardRefreshPeer" data-id="' + e(peerData.target) + '">' + ic('reset', 14) + ' 刷新记录</button>' +
       '</div>' +
+      '<div id="guardHistory">' +
+      (proposals.length ? '<div class="guardBanner" role="status"><b>最新提议 · ' + e(receiptText(proposals[0])) + '</b></div>' : '') +
       '<div class="guardChat" id="guardChatBox">' + chatHtml + '</div>' +
-      propHtml +
+      propHtml + '</div>' +
       '<form class="guardForm" id="guardAskForm" data-target="' + e(peerData.target) + '">' +
         '<input name="text" required maxlength="500" placeholder="' + e(placeholderText) + '"' + disabledAttr + '>' +
         '<button type="submit" class="primary"' + disabledAttr + '>' + ic('send', 15) + ' 发送</button>' +
@@ -541,7 +545,111 @@
       '<div class="extFootNote">虚拟数据 · 虚拟积分 · 隐私边界由对方主人决定</div>'
   }
 
+  const watched = new Map()
+  const requests = new Map()
+  let watchToken = ''
+  let unread = null
+
+  function checkSession() {
+    if (watchToken === getAuthToken()) return
+    watchToken = getAuthToken()
+    watched.clear()
+    requests.clear()
+    unread = null
+    $('guardReceiptDock')?.remove()
+  }
+
+  function receiptText(p) {
+    const label = p.status === 'counter_locker'
+      ? '已改放公共取餐柜 ' + p.terms.point + ' 柜，免见面、不透露楼栋。费用未授权'
+      : STATUS_LABELS[p.status]?.[0] || p.status
+    return '第 ' + p.v + ' 版 · ' + label
+  }
+
+  function showReceipt() {
+    checkSession()
+    $('guardReceiptDock')?.remove()
+    if (!unread || !$('dock')) return
+    const button = document.createElement('button')
+    button.id = 'guardReceiptDock'
+    button.className = 'guardBanner'
+    button.dataset.a = 'guardAskOpen'
+    button.dataset.id = unread.target
+    button.textContent = unread.text + ' · 查看记录'
+    $('dock').prepend(button)
+  }
+
+  function observePeer(peer, visible) {
+    checkSession()
+    const { target, proposals } = peer
+    const before = watched.get(target)
+    const changed = proposals.find(p => before?.has(p.id) && p.status !== 'pending')
+    const pending = proposals.filter(p => p.status === 'pending')
+    if (pending.length) watched.set(target, new Set(pending.map(p => p.id)))
+    else watched.delete(target)
+    if (visible && unread?.target === target) unread = null
+    if (changed && visible) tip(receiptText(changed))
+    if (changed && !visible) {
+      unread = { target, text: findPeer(target).owner + ' 的提议回执 · ' + receiptText(changed) }
+      tip(unread.text)
+    }
+    showReceipt()
+  }
+
+  async function refreshPeer(target, manual = false) {
+    checkSession()
+    const token = watchToken
+    const request = {}
+    requests.set(target, request)
+    try {
+      const { peer } = await guardPost('state', { target })
+      if (token !== getAuthToken() || requests.get(target) !== request || peer?.target !== target) return
+      const visible = $('drawer')?.open && $('guardAskForm')?.dataset.target === target
+      observePeer(peer, visible)
+      if (!visible) return
+      const next = document.createElement('div')
+      next.innerHTML = renderPeerChatBody(peer)
+      const banner = $('extCustomBody').firstElementChild
+      if (banner.innerHTML !== next.firstElementChild.innerHTML) banner.replaceWith(next.firstElementChild)
+      const input = $('guardAskForm').elements.text
+      const freshInput = next.querySelector('#guardAskForm input')
+      input.placeholder = freshInput.placeholder
+      input.disabled = freshInput.disabled
+      for (const id of ['guardAskForm', 'guardProposeForm']) {
+        const form = $(id)
+        form.querySelector('[type="submit"]').disabled = freshInput.disabled || !!form.dataset.sending
+      }
+      const history = $('guardHistory')
+      const box = $('guardChatBox')
+      const scroll = box.scrollTop
+      const atEnd = scroll + box.clientHeight >= box.scrollHeight - 12
+      const fresh = next.querySelector('#guardHistory')
+      if (fresh.innerHTML !== history.innerHTML) {
+        history.replaceWith(fresh)
+        const chat = $('guardChatBox')
+        chat.scrollTop = atEnd || manual ? chat.scrollHeight : scroll
+      }
+      if (manual) tip('记录已刷新')
+    } catch (err) {
+      if (manual && token === getAuthToken()) tip(err.message)
+    } finally {
+      if (requests.get(target) === request) requests.delete(target)
+    }
+  }
+
+  function pollPending() {
+    checkSession()
+    if (document.hidden || !watchToken) return
+    for (const target of watched.keys()) {
+      if (!requests.has(target)) void refreshPeer(target)
+    }
+  }
+  setInterval(pollPending, 3500)
+  document.addEventListener('visibilitychange', pollPending)
+
   async function openPeerChat(targetId) {
+    checkSession()
+    requests.delete(targetId)
     activePeer = targetId
     const peer = findPeer(targetId)
     window.TuntunExt.openCustomDrawer(
@@ -551,6 +659,8 @@
         try {
           const data = await loadGuardState(targetId, true)
           if (!container.isConnected || activePeer !== targetId || !data?.peer) return
+          requests.delete(targetId)
+          observePeer(data.peer, $('drawer')?.open && container.isConnected)
           container.innerHTML = renderPeerChatBody(data.peer)
           const box = $('guardChatBox')
           if (box) box.scrollTop = box.scrollHeight
@@ -692,7 +802,12 @@
       return true
     }
 
-    if (action === 'guardAskOpen' || action === 'guardRefreshPeer') {
+    if (action === 'guardRefreshPeer') {
+      await refreshPeer(id, true)
+      return true
+    }
+
+    if (action === 'guardAskOpen') {
       openPeerChat(id)
       return true
     }
@@ -874,37 +989,36 @@
 
   async function handleSubmit(ev) {
     const form = ev.target
+    const token = getAuthToken()
     if (form.id === 'guardAskForm') {
       const targetId = form.dataset.target
       const input = form.elements.text
       const text = (input?.value || '').trim()
       if (!text || !targetId) return true
       const submitBtn = form.querySelector('[type="submit"]')
+      form.dataset.sending = '1'
       if (submitBtn) submitBtn.disabled = true
       try {
         const res = await guardPost('ask', { target: targetId, text }, 25000)
-        if (input) input.value = ''
+        if (token !== getAuthToken()) return true
+        if (input?.value.trim() === text) input.value = ''
         if (res.kind === 'proposal') {
           tip('已整理为主人待办，等待对方主人逐项审批')
         } else if (res.kind === 'mixed') {
           tip('隐私部分已拦截，其中的安全提议已转成待办请主人决定')
         }
-        const data = await loadGuardState(targetId, true)
-        const container = $('extCustomBody')
-        if (container && data?.peer && activePeer === targetId) {
-          container.innerHTML = renderPeerChatBody(data.peer)
-          const box = $('guardChatBox')
-          if (box) box.scrollTop = box.scrollHeight
+        checkSession()
+        if (res.approval?.status === 'pending') {
+          if (!watched.has(targetId)) watched.set(targetId, new Set())
+          watched.get(targetId).add(res.approval.id)
         }
+        if (token === getAuthToken()) await refreshPeer(targetId)
       } catch (err) {
         tip(err.message)
-        const data = await loadGuardState(targetId, true).catch(() => null)
-        const container = $('extCustomBody')
-        if (container && data?.peer && activePeer === targetId) {
-          container.innerHTML = renderPeerChatBody(data.peer)
-        }
+        if (token === getAuthToken()) await refreshPeer(targetId)
       } finally {
-        if (submitBtn) submitBtn.disabled = false
+        delete form.dataset.sending
+        if (submitBtn && form.isConnected) submitBtn.disabled = !!$('guardAskForm')?.elements.text.disabled
       }
       return true
     }
@@ -925,21 +1039,23 @@
         building: fd.get('building') === 'on'
       }
       const submitBtn = form.querySelector('[type="submit"]')
+      form.dataset.sending = '1'
       if (submitBtn) submitBtn.disabled = true
       try {
-        await guardPost('propose', { target: targetId, terms })
+        const res = await guardPost('propose', { target: targetId, terms })
+        if (token !== getAuthToken()) return true
         tip('提议已发送，等待对方主人逐项决定（3 分钟内有效）')
-        const data = await loadGuardState(targetId, true)
-        const container = $('extCustomBody')
-        if (container && data?.peer && activePeer === targetId) {
-          container.innerHTML = renderPeerChatBody(data.peer)
-          const box = $('guardChatBox')
-          if (box) box.scrollTop = box.scrollHeight
+        checkSession()
+        if (res.approval?.status === 'pending') {
+          if (!watched.has(targetId)) watched.set(targetId, new Set())
+          watched.get(targetId).add(res.approval.id)
         }
+        if (token === getAuthToken()) await refreshPeer(targetId)
       } catch (err) {
         tip(err.message)
       } finally {
-        if (submitBtn) submitBtn.disabled = false
+        delete form.dataset.sending
+        if (submitBtn && form.isConnected) submitBtn.disabled = !!$('guardAskForm')?.elements.text.disabled
       }
       return true
     }
