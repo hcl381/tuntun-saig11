@@ -413,7 +413,6 @@
         blockHtml +
         pendingHtml +
         '<div class="guardPendingWrap"><div class="prefTitle">最近守护记录</div>' + logHtml + '</div>' +
-        '<div id="guardRecords">' + propHtml + '</div>' +
       '<div class="extFootNote">虚拟数据 · 虚拟积分 · 敏感提问原话不入库</div>' +
       '</div>'
   }
