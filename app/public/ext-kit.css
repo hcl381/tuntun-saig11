@@ -98,10 +98,7 @@
 .guardLogItem .mono{white-space:nowrap;flex:none}
 #prefs .previewRow button.primary{background:var(--blue);color:#fff}
 .extTitleGroup{display:inline-flex;align-items:center;gap:6px}
-.guardProposeBox{border:1px solid var(--line);border-radius:13px;padding:10px 12px;background:#f1f6fb;margin-top:10px;display:grid;gap:8px}
-.guardProposeGrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.guardProposeGrid label{font-size:12px;color:var(--muted);display:grid;gap:4px}
-.guardProposeGrid input,.guardProposeGrid select{padding:6px 8px;border:1px solid var(--line);border-radius:9px;background:#fff;font-size:13px}
+.guardProfileBox{border:1px solid var(--line);border-radius:13px;padding:10px 12px;background:#f1f6fb;margin-top:10px;display:grid;gap:8px}
 .guardPendingWrap{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
 .guardInlineCard{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;margin-top:6px;border:1px solid var(--line);border-radius:9px;background:#fff;font-size:12px}
 .guardHintLine{font-size:12px;color:var(--muted);line-height:1.5;margin:6px 0}
@@ -213,4 +210,15 @@
  .m15Row2{padding-left:0;gap:8px}
  .m15More{padding-left:0}
  .m15Prompt{flex-wrap:wrap}
+}
+
+.guardSpend{display:grid;gap:4px;margin-top:8px;color:var(--ink);font-size:13px}
+.guardSpend input{box-sizing:border-box;width:100%;max-width:22em;min-width:0;padding:8px;border:1px solid var(--line);border-radius:9px;font-size:16px}
+.decideRow:has(.guardSpend){grid-template-columns:32px minmax(0,1fr)}
+.decideRow:has(.guardSpend) .decideActs{grid-column:2}
+@media(max-width:520px){
+  .decideRow{grid-template-columns:32px minmax(0,1fr)}
+  .decideActs{grid-column:2}
+  .decideActs button{min-height:38px}
+  .guardSpend input::placeholder{font-size:12px}
 }

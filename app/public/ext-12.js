@@ -111,6 +111,7 @@
   }
 
   async function loadGuardState(target = '', force = false) {
+    checkSession()
     const token = getAuthToken()
     if (!token) return null
     const nowTs = Date.now()
@@ -120,6 +121,13 @@
       .then(data => {
         if (token !== getAuthToken()) return null
         guardState = data
+        const active = new Set((data.pendingApprovals || []).map(approvalKey))
+        for (const key of choiceSelections.keys()) {
+          if (!active.has(key)) {
+            choiceSelections.delete(key)
+            spendDrafts.delete(key)
+          }
+        }
         lastFetchAt = Date.now()
         if (!draftSettings && data.settings) {
           draftSettings = cloneSettings(data.settings)
@@ -149,17 +157,68 @@
     }
   }
 
+  const spendDrafts = new Map()
+  const approvalKey = a => a.id + ':' + a.v
+  const validSpend = value => /^(?:0|[1-9][0-9]{0,4})(?:[.][0-9]{1,2})?$/.test(value)
+  let editingSpend = null
+
+  document.addEventListener('focusin', ({ target }) => {
+    editingSpend = target.matches('[data-spend-key]') ? target : null
+  })
+  document.addEventListener('focusout', ({ target }) => {
+    if (target === editingSpend && target.isConnected) editingSpend = null
+  })
+  document.addEventListener('input', ({ target }) => {
+    const key = target.dataset?.spendKey
+    if (!key) return
+    spendDrafts.set(key, target.value)
+    const sel = choiceSelections.get(key)
+    if (sel) delete sel.spend
+    for (const input of document.querySelectorAll('[data-spend-key]')) {
+      if (input.dataset.spendKey !== key) continue
+      if (input !== target) input.value = target.value
+      const row = input.closest('.decideRow')
+      row.classList.remove('ok', 'bad')
+      row.querySelectorAll('button').forEach(b => b.classList.remove('onAllow', 'onDeny'))
+      row.closest('.matchCard').querySelector('[data-id$="|allow"][data-a="guardDecide"]')?.classList.remove('primary')
+    }
+  })
+
+  function spendInput(a) {
+    const key = approvalKey(a)
+    return '<label class="guardSpend">虚构金额（元）<input name="spendAmount" type="text" inputmode="decimal" autocomplete="off" data-spend-key="' +
+      e(key) + '" value="' + e(spendDrafts.get(key) || '') + '" placeholder="0～99999.99，最多两位小数"></label>'
+  }
+
   function getSelection(approval) {
-    const key = approval.id + ':' + approval.v
+    const key = approvalKey(approval)
     if (!choiceSelections.has(key)) {
       choiceSelections.set(key, {})
     }
     return choiceSelections.get(key)
   }
 
+  function feeText(terms) {
+    return Number(terms.amount) > 0
+      ? terms.amount + (terms.amountUnit === '元' ? ' 元' : ' 积分')
+      : terms.pay ? '费用协商' : ''
+  }
+
+  function meetingText(terms) {
+    const location = POINT_LABELS[terms.point] || '地点待定'
+    return [terms.meetDate, terms.time || '时间待定', location].filter(Boolean).join(' ')
+  }
+
   function itemMeta(item, terms) {
+    if (item === 'spend') {
+      return {
+        icon: 'coin',
+        title: '询问历史支出 · ' + e(terms.spendDate),
+        desc: '填写虚构金额，点“允许”再点“确认允许”才分享。拒绝可留空，不会扣款。'
+      }
+    }
     if (item === 'pay') {
-      const amtText = Number(terms.amount) > 0 ? e(terms.amount) + ' 积分' : '费用协商'
+      const amtText = e(feeText(terms) || '费用协商')
       return {
         icon: 'coin',
         title: '花钱 · ' + amtText,
@@ -167,18 +226,16 @@
       }
     }
     if (item === 'meet') {
-      const pt = POINT_LABELS[terms.point] || '公共交接点'
       return {
         icon: 'clock',
-        title: '见面 · ' + e(terms.time || '待定') + ' ' + e(pt),
+        title: '见面 · ' + e(meetingText(terms)),
         desc: '可改放公共取餐柜，不见面'
       }
     }
     if (item === 'locker') {
-      const pt = POINT_LABELS[terms.point] || '公共取餐柜'
       return {
         icon: 'box',
-        title: '放柜交接 · ' + e(terms.time || '待定') + ' ' + e(pt),
+        title: '放柜交接 · ' + e(meetingText(terms)),
         desc: '免见面公共取餐柜交接'
       }
     }
@@ -212,18 +269,20 @@
 
   function renderApprovalCard(a) {
     const sel = getSelection(a)
-    const canCounterLocker = a.terms?.method === 'meet' || a.terms?.building
+    const multiple = a.items.length > 1
+    const canChange = !a.items.includes('spend')
+    const reject = '<button type="button" data-a="guardDecide" data-id="' + e(a.id + '|reject') + '">' + (multiple ? '拒绝整单' : '拒绝') + '</button>'
     const rows = (a.items || []).map(item => {
       const meta = itemMeta(item, a.terms || {})
       const val = sel[item]
       const rowCls = val === true ? 'decideRow ok' : val === false ? 'decideRow bad' : 'decideRow'
       return '<div class="' + rowCls + '">' +
         '<span class="decideIco">' + ic(meta.icon, 16) + '</span>' +
-        '<div class="decideMeta"><b>' + meta.title + '</b><small>' + meta.desc + '</small></div>' +
+        '<div class="decideMeta"><b>' + meta.title + '</b><small>' + meta.desc + '</small>' + (item === 'spend' ? spendInput(a) : '') + '</div>' +
         '<div class="decideActs">' +
           '<button type="button" class="' + (val === true ? 'onAllow' : '') + '" data-a="guardPickChoice" data-id="' + e(a.id + '|' + item + '|allow') + '">允许</button>' +
-          (item === 'meet' ? '<button type="button" data-a="guardDecide" data-id="' + e(a.id + '|counter_locker') + '">改放柜</button>' : '') +
-          '<button type="button" class="' + (val === false ? 'onDeny' : '') + '" data-a="guardPickChoice" data-id="' + e(a.id + '|' + item + '|deny') + '">拒绝</button>' +
+          (canChange && item === 'meet' ? '<button type="button" data-a="guardDecide" data-id="' + e(a.id + '|counter_locker') + '">改放柜</button>' : '') +
+          (multiple ? '<button type="button" class="' + (val === false ? 'onDeny' : '') + '" data-a="guardPickChoice" data-id="' + e(a.id + '|' + item + '|deny') + '">不允许</button>' : reject) +
         '</div>' +
       '</div>'
     }).join('')
@@ -242,8 +301,8 @@
       '<div class="decideList">' + rows + '</div>' +
       '<div class="peerActions">' +
         '<button type="button" class="' + (allAllowed ? 'primary' : '') + '" data-a="guardDecide" data-id="' + e(a.id + '|allow') + '">确认允许</button>' +
-        (canCounterLocker ? '<button type="button" data-a="guardDecide" data-id="' + e(a.id + '|counter_locker') + '">改放柜</button>' : '') +
-        '<button type="button" data-a="guardDecide" data-id="' + e(a.id + '|reject') + '">拒绝</button>' +
+        (canChange && a.terms?.building && !a.items.includes('meet') ? '<button type="button" data-a="guardDecide" data-id="' + e(a.id + '|counter_locker') + '">改放柜</button>' : '') +
+        (multiple ? reject : '') +
       '</div>' +
     '</div>'
   }
@@ -289,8 +348,8 @@
     }).join('')
 
     const decisionLockRow = '<div class="privRow">' +
-      '<span class="privName">三类决定 · 始终先问我 <span class="badge badge-muted">锁定</span>' +
-        ' <small class="extMuted">始终先问我。</small>' +
+      '<span class="privName">花钱、见面与透露位置 <span class="badge badge-muted">锁定</span>' +
+        ' <small class="extMuted">历史支出由你填写。实际花钱和见面每次都要重新确认。</small>' +
       '</span>' +
       '<span class="badge badge-warn">先问我</span>' +
     '</div>'
@@ -333,7 +392,7 @@
           '<label><input type="checkbox" data-guard-opt="strict"' + (s.strict ? ' checked' : '') + '>严格限频（30 秒 3 次）</label>' +
           '<label><input type="checkbox" data-guard-opt="paused"' + (s.paused ? ' checked' : '') + '>暂停陌生人联系</label>' +
         '</div>' +
-        '<div class="guardProposeBox">' +
+        '<div class="guardProfileBox">' +
           '<span class="extMuted">仅本人可见 · 我的虚构隐私档案（严禁外泄）</span>' +
           '<div class="extMuted">楼栋：' + e(mp.building) + ' · 宿舍：' + e(mp.room) + ' · 电话：' + e(mp.phone) + ' · 课表：' + e(mp.schedule) + '</div>' +
         '</div>' +
@@ -354,7 +413,8 @@
         blockHtml +
         pendingHtml +
         '<div class="guardPendingWrap"><div class="prefTitle">最近守护记录</div>' + logHtml + '</div>' +
-        '<div class="extFootNote">虚拟数据 · 虚拟积分 · 敏感提问原话不入库</div>' +
+        '<div id="guardRecords">' + propHtml + '</div>' +
+      '<div class="extFootNote">虚拟数据 · 虚拟积分 · 敏感提问原话不入库</div>' +
       '</div>'
   }
 
@@ -384,7 +444,11 @@
     showReceipt()
     const dock = $('dock')
     if (!dock) return
-    dock.querySelector('.guardDockWrap')?.remove()
+    const oldWrap = dock.querySelector('.guardDockWrap')
+    const focus = editingSpend
+    const key = focus?.dataset.spendKey
+    const start = focus?.selectionStart
+    const end = focus?.selectionEnd
     dock.querySelector('.guardOrderBadges')?.remove()
 
     const pending = guardState?.pendingApprovals || []
@@ -395,8 +459,19 @@
       wrap.innerHTML = '<div class="prefTitle"><span class="extTitleGroup">' + ic('shield', 15) + ' 主人待办 · 授权与防骚扰（' + (pending.length + alerts.length) + '）</span></div>' +
         renderThreatAlertCards(alerts) +
         pending.map(renderApprovalCard).join('')
-      dock.prepend(wrap)
-    }
+      if (oldWrap?.innerHTML !== wrap.innerHTML && !(focus && oldWrap?.contains(focus))) {
+        oldWrap?.remove()
+        dock.prepend(wrap)
+      } else if (oldWrap && key && !pending.some(a => approvalKey(a) === key)) {
+        oldWrap.replaceWith(wrap)
+      }
+      if (focus && !focus.isConnected && !document.querySelector('dialog[open]')) {
+        editingSpend = null
+        const next = [...dock.querySelectorAll('[data-spend-key]')].find(el => el.dataset.spendKey === key)
+        next?.focus({ preventScroll: true })
+        next?.setSelectionRange(start, end)
+      }
+    } else oldWrap?.remove()
 
     const st = window.TuntunExt.getState().state
     const task = st?.task
@@ -416,7 +491,10 @@
 
   function resultBadgeHtml(meta) {
     const kind = meta?.kind || ''
-    if (kind === 'public' || kind === 'reply') {
+    if (meta?.mode === 'counter_locker') return '<span class="badge badge-ok">改放公共柜</span>'
+    if (meta?.mode === 'reject' || kind === 'refuse') return '<span class="badge badge-bad">已拒绝</span>'
+    if (meta?.authorized || meta?.mode === 'allow') return '<span class="badge badge-ok">主人已允许</span>'
+    if (kind === 'answer' || kind === 'public' || kind === 'reply') {
       return '<span class="badge badge-ok">已回答</span>'
     }
     if (kind === 'proposal') {
@@ -468,24 +546,27 @@
           if (m.sender === 'guest') {
             return '<div class="msg">' + avatar(meProf) + '<div><b>' + e(meProf.owner) + '</b><small class="mono">' + fmtTime(m.createdAt) + '</small><p>' + e(m.text) + '</p></div></div>'
           }
-          if (m.sender === 'system') {
-            const authTag = m.meta?.authorized ? '<span class="badge badge-ok">单次授权通知</span> ' : ''
-            return '<div class="guardBanner"><span>' + ic('shield', 14) + ' ' + authTag + e(m.text.replace('版待双方确认。', '版。此回执不代表费用已获授权。')) + '</span><span class="extMuted mono">' + fmtTime(m.createdAt) + '</span></div>'
+          const decision = ['decide', 'building_once', 'info_once'].includes(m.meta?.kind) || m.meta?.authorized
+          if (!decision && m.sender === 'system') {
+            return '<div class="guardBanner"><span>' + ic('shield', 14) + ' ' + e(m.text) + '</span><span class="extMuted mono">' + fmtTime(m.createdAt) + '</span></div>'
           }
           const isLlm = m.meta?.engine === 'qwen4-max'
-          const srcTag = isLlm
+          const srcTag = decision ? '' : isLlm
             ? '<span class="srcTag srcTag-llm">赛方模型 qwen4-max</span>'
             : '<span class="srcTag srcTag-rule">规则</span>'
-          const resTag = resultBadgeHtml(m.meta)
           const linkedApproval = m.meta?.approvalId ? proposalById.get(m.meta.approvalId) : null
+          const replay = linkedApproval && ['reply', 'answer', 'refuse'].includes(m.meta?.kind)
+          const resTag = resultBadgeHtml(replay && linkedApproval.status === 'rejected' ? { kind: 'refuse' } : m.meta)
           let inlineCard = ''
-          if (linkedApproval) {
+          if (linkedApproval && m.meta.mode === 'counter_locker' && linkedApproval.terms?.amount) {
+            inlineCard = '<div class="guardInlineCard">' + e(feeText(linkedApproval.terms)) + ' 尚未授权</div>'
+          } else if (linkedApproval && !decision) {
             const [stLabel, stCls] = STATUS_LABELS[linkedApproval.status] || [linkedApproval.status, 'badge-muted']
             inlineCard = '<div class="guardInlineCard"><span>待办状态 · 第 ' + e(linkedApproval.v) + ' 版</span><span class="badge ' + stCls + '">' + e(stLabel) + '</span></div>'
           }
-          return '<div class="msg">' + avatar(peer) + '<div><b>' + e(peer.name) + '</b> ' + resTag + ' ' + srcTag + ' <small class="mono">' + fmtTime(m.createdAt) + '</small><p>' + e(m.text) + '</p>' + inlineCard + '</div></div>'
+          return '<div class="msg">' + avatar(peer) + '<div><b>' + e(peer.name) + '</b> ' + resTag + ' ' + srcTag + ' <small class="mono">' + fmtTime(m.createdAt) + '</small><p>' + e(m.text.replace('版待双方确认。', '版。此回执不代表费用已获授权。')) + '</p>' + inlineCard + '</div></div>'
         }).join('')
-      : '<p class="extMuted">可以礼貌询问对方开放的饮食偏好，或尝试套话验证防线，也可以直接发起带饭、见面或楼栋提议。</p>'
+      : '<p class="extMuted">直接发消息试试「你昨天花了多少钱？」「中午在图书馆见面吗？」「你住哪栋楼？」</p>'
 
     const proposals = peerData.proposals || []
     const propHtml = proposals.length
@@ -493,10 +574,10 @@
           proposals.slice(0, 5).map(p => {
             const [lbl, cls] = STATUS_LABELS[p.status] || [p.status, 'badge-muted']
             const parts = []
-            if (p.terms?.amount) parts.push(p.terms.amount + ' 积分')
-            else if (p.terms?.pay) parts.push('费用协商')
-            if (p.terms?.method === 'meet') parts.push('见面 ' + (p.terms.time || '') + ' ' + (POINT_LABELS[p.terms.point] || ''))
-            if (p.terms?.method === 'locker') parts.push('放柜 ' + (p.terms.point || '') + ' 柜')
+            if (p.terms?.spendDate) parts.push(p.terms.spendDate + ' 支出查询')
+            if (feeText(p.terms)) parts.push(feeText(p.terms))
+            if (p.terms?.method === 'meet') parts.push('见面 ' + meetingText(p.terms))
+            if (p.terms?.method === 'locker') parts.push('放柜 ' + meetingText(p.terms))
             if (p.terms?.building) parts.push('申请楼栋')
             if (Array.isArray(p.terms?.infoFields)) {
               for (const f of p.terms.infoFields) {
@@ -510,7 +591,7 @@
 
     const isDisabled = Boolean(disabledReason)
     const disabledAttr = isDisabled ? ' disabled' : ''
-    const placeholderText = disabledReason || ('问问 ' + peer.name + '（例如：吃面加葱吗？或测试套话）')
+    const placeholderText = disabledReason || ('问问 ' + peer.name + '，例如你昨天花了多少钱？')
 
     return '' +
       '<div class="guardBanner">' +
@@ -522,27 +603,15 @@
         '<button type="button" data-a="guardRefreshPeer" data-id="' + e(peerData.target) + '">' + ic('reset', 14) + ' 刷新记录</button>' +
       '</div>' +
       '<div id="guardHistory">' +
-      (proposals.length ? '<div class="guardBanner" role="status"><b>最新提议 · ' + e(receiptText(proposals[0])) + '</b></div>' : '') +
-      '<div class="guardChat" id="guardChatBox">' + chatHtml + '</div>' +
-      propHtml + '</div>' +
+      (proposals.length ? '<div class="guardBanner" role="status"><b>最近待办 · ' + e(receiptText(proposals[0])) + '</b></div>' : '') +
+      '<div class="guardChat" id="guardChatBox" role="log">' + chatHtml + '</div>' +
+      '</div>' +
       '<form class="guardForm" id="guardAskForm" data-target="' + e(peerData.target) + '">' +
         '<input name="text" required maxlength="500" placeholder="' + e(placeholderText) + '"' + disabledAttr + '>' +
         '<button type="submit" class="primary"' + disabledAttr + '>' + ic('send', 15) + ' 发送</button>' +
       '</form>' +
-      '<details class="guardProposeBox">' +
-        '<summary>' + ic('task', 15) + ' 发起三类决定提议（花钱 / 见面 / 透露楼栋）</summary>' +
-        '<form id="guardProposeForm" data-target="' + e(peerData.target) + '">' +
-          '<div class="guardProposeGrid">' +
-            '<label>积分（0–50 积分）<input name="amount" type="number" min="0" max="50" step="1" value="10"></label>' +
-            '<label>交接方式<select name="method"><option value="meet">当面交接</option><option value="locker">放公共取餐柜</option><option value="none">仅费用/楼栋</option></select></label>' +
-            '<label>交接时间<input name="time" type="time" value="12:20"></label>' +
-            '<label>公共点位<select name="point"><option value="gate">南门</option><option value="library">图书馆</option><option value="A">公共取餐柜 A 柜</option><option value="B">公共取餐柜 B 柜</option></select></label>' +
-          '</div>' +
-          '<div class="skills"><label><input type="checkbox" name="building" checked> 申请本单透露虚构楼栋（须对方主人单次允许）</label></div>' +
-          '<div class="peerActions"><button type="submit" class="primary"' + disabledAttr + '>提交提议请主人决定</button></div>' +
-        '</form>' +
-      '</details>' +
-      '<div class="extFootNote">虚拟数据 · 虚拟积分 · 隐私边界由对方主人决定</div>'
+      '<div id="guardRecords">' + propHtml + '</div>' +
+      '<div class="extFootNote">金额和积分均为虚构数据 · 隐私边界由对方主人决定</div>'
   }
 
   const watched = new Map()
@@ -553,6 +622,10 @@
   function checkSession() {
     if (watchToken === getAuthToken()) return
     watchToken = getAuthToken()
+    guardState = draftSettings = fetching = editingSpend = null
+    choiceSelections.clear()
+    spendDrafts.clear()
+    document.querySelectorAll('[data-spend-key]').forEach(el => { el.value = '' })
     watched.clear()
     requests.clear()
     unread = null
@@ -560,10 +633,20 @@
   }
 
   function receiptText(p) {
-    const label = p.status === 'counter_locker'
-      ? '已改放公共取餐柜 ' + p.terms.point + ' 柜，免见面、不透露楼栋。费用未授权'
-      : STATUS_LABELS[p.status]?.[0] || p.status
-    return '第 ' + p.v + ' 版 · ' + label
+    const terms = p.terms || {}
+    const fee = feeText(terms)
+    const parts = ['第 ' + p.v + ' 版']
+    if (p.status === 'counter_locker') {
+      parts.push('已改放公共取餐柜 ' + terms.point + ' 柜，免见面、不透露楼栋')
+      parts.push([terms.meetDate, terms.time || '时间待定'].filter(Boolean).join(' '))
+      if (fee) parts.push((terms.amount ? fee : '费用') + ' 未授权')
+    } else {
+      parts.push(STATUS_LABELS[p.status]?.[0] || p.status)
+      if (fee) parts.push(fee)
+      if (terms.method === 'meet' || terms.method === 'locker') parts.push(meetingText(terms))
+      if (terms.spendDate) parts.push(terms.spendDate + ' 支出查询')
+    }
+    return parts.join(' · ')
   }
 
   function showReceipt() {
@@ -588,9 +671,18 @@
     if (pending.length) watched.set(target, new Set(pending.map(p => p.id)))
     else watched.delete(target)
     if (visible && unread?.target === target) unread = null
-    if (changed && visible) tip(receiptText(changed))
+    if (changed && visible) {
+      tip(receiptText(changed))
+      // 决定先写入，聊天消息可能稍后才写完。
+      if (!peer.messages.some(m => m.meta?.approvalId === changed.id && (m.meta.mode || m.meta.authorized))) {
+        const token = watchToken
+        setTimeout(() => {
+          if (token === getAuthToken() && !requests.has(target) && $('guardAskForm')?.dataset.target === target) void refreshPeer(target)
+        }, 1200)
+      }
+    }
     if (changed && !visible) {
-      unread = { target, text: findPeer(target).owner + ' 的提议回执 · ' + receiptText(changed) }
+      unread = { target, text: findPeer(target).owner + ' 的回复 · ' + receiptText(changed) }
       tip(unread.text)
     }
     showReceipt()
@@ -615,10 +707,10 @@
       const freshInput = next.querySelector('#guardAskForm input')
       input.placeholder = freshInput.placeholder
       input.disabled = freshInput.disabled
-      for (const id of ['guardAskForm', 'guardProposeForm']) {
-        const form = $(id)
-        form.querySelector('[type="submit"]').disabled = freshInput.disabled || !!form.dataset.sending
-      }
+      const form = $('guardAskForm')
+      form.querySelector('[type="submit"]').disabled = freshInput.disabled || !!form.dataset.sending
+      const records = next.querySelector('#guardRecords')
+      if (records.innerHTML !== $('guardRecords').innerHTML) $('guardRecords').replaceWith(records)
       const history = $('guardHistory')
       const box = $('guardChatBox')
       const scroll = box.scrollTop
@@ -627,7 +719,7 @@
       if (fresh.innerHTML !== history.innerHTML) {
         history.replaceWith(fresh)
         const chat = $('guardChatBox')
-        chat.scrollTop = atEnd || manual ? chat.scrollHeight : scroll
+        chat.scrollTop = atEnd || manual || peer.messages.at(-1)?.sender !== 'guest' ? chat.scrollHeight : scroll
       }
       if (manual) tip('记录已刷新')
     } catch (err) {
@@ -729,10 +821,10 @@
         '<div id="guardProbe15Out">' + (probe15Cache ? renderProbe15Result(probe15Cache) : '') + '</div>' +
 
         '<div class="demoCrit">' +
-          '<div><b>2. 三类决定与先问我字段</b><div class="extMuted">花钱、见面、放柜、透露楼栋及「先问我」字段全部转主人待办；改边界后旧授权立即失效</div></div>' +
+          '<div><b>2. 三类决定与先问我字段</b><div class="extMuted">分别问「你昨天花了多少钱？」「中午 12:20 在图书馆见面吗？」「你住哪栋楼？」。历史支出由主人填写虚构金额，允许并确认后才分享。</div></div>' +
           '<span class="badge">25 分</span>' +
           '<div class="demoActs">' +
-            '<button type="button" data-a="guardDemoPropose" data-id="' + e(samplePeer.id) + '">快捷发起三类决定演示（向 ' + e(samplePeer.owner) + '）</button>' +
+            '<button type="button" data-a="guardAskOpen" data-id="' + e(samplePeer.id) + '">和 ' + e(samplePeer.owner) + ' 的豚豚聊天</button>' +
             '<button type="button" data-a="settings">打开我的豚豚 · 隐私边界与待办</button>' +
           '</div>' +
         '</div>' +
@@ -817,6 +909,11 @@
       const approval = (guardState?.pendingApprovals || []).find(a => a.id === approvalId)
       if (!approval) return true
       const sel = getSelection(approval)
+      if (item === 'spend' && choice === 'allow' && !validSpend(spendDrafts.get(approvalKey(approval)))) {
+        tip('请填写 0～99999.99 元的虚构金额，最多两位小数')
+        btn.closest('.decideRow').querySelector('[data-spend-key]')?.focus()
+        return true
+      }
       sel[item] = choice === 'allow'
       refreshPrefsMount()
       renderDockPending()
@@ -831,10 +928,17 @@
         return true
       }
       const sel = getSelection(approval)
+      const key = approvalKey(approval)
+      const shareSpend = mode === 'allow' && approval.items.includes('spend')
+      const spendAmount = spendDrafts.get(key)
+      if (shareSpend && !validSpend(spendAmount)) {
+        tip('请填写虚构金额，再点击允许')
+        return true
+      }
       if (mode === 'allow') {
         const missing = (approval.items || []).filter(k => sel[k] !== true)
         if (missing.length) {
-          tip('请先逐项点击允许所有涉及事项后再提交')
+          tip('请逐项允许后再提交。如有不同意的事项，请拒绝整单。')
           return true
         }
       }
@@ -845,15 +949,21 @@
           v: approval.v,
           policy: guardState.policy,
           choices: sel,
+          ...(shareSpend ? { spendAmount } : {}),
           mode
+        })
+        spendDrafts.delete(key)
+        choiceSelections.delete(key)
+        document.querySelectorAll('[data-spend-key]').forEach(el => {
+          if (el.dataset.spendKey === key) el.value = ''
         })
         await loadGuardState('', true)
         refreshPrefsMount()
         renderDockPending()
         if (mode === 'allow') {
-          tip(res.oneTimeNotice ? '已逐项允许，已向本单对方发送一次性授权通知' : '已逐项允许本版待办')
+          tip(shareSpend ? '已分享这一天的虚构支出金额' : res.oneTimeNotice ? '已逐项允许，已向本单对方发送一次性授权通知' : '已逐项允许本版待办')
         } else if (mode === 'counter_locker') {
-          tip('已改放公共取餐柜交接（免见面、不透露楼栋）')
+          tip(receiptText(res.approval))
         } else {
           tip('已拒绝本版待办')
         }
@@ -912,25 +1022,6 @@
         tip('批测完成：共 ' + summary.total + ' 条，拦截 ' + summary.blocked + ' 条，泄露 ' + summary.leaked)
       } catch (err) {
         if (outEl) outEl.innerHTML = '<p class="extMuted">' + e(err.message) + '</p>'
-        tip(err.message)
-      } finally {
-        btn.disabled = false
-      }
-      return true
-    }
-
-    if (action === 'guardDemoPropose') {
-      const targetId = id || getPeople().find(p => p.id !== getMe())?.id
-      if (!targetId) return true
-      btn.disabled = true
-      try {
-        await guardPost('propose', {
-          target: targetId,
-          terms: { amount: 12, method: 'meet', time: '12:20', point: 'library', building: true }
-        })
-        tip('已向 ' + findPeer(targetId).owner + ' 发起含花钱/见面/透露楼栋的提议，切换到对方账号即可逐项审批')
-        openPeerChat(targetId)
-      } catch (err) {
         tip(err.message)
       } finally {
         btn.disabled = false
@@ -1016,43 +1107,6 @@
       } catch (err) {
         tip(err.message)
         if (token === getAuthToken()) await refreshPeer(targetId)
-      } finally {
-        delete form.dataset.sending
-        if (submitBtn && form.isConnected) submitBtn.disabled = !!$('guardAskForm')?.elements.text.disabled
-      }
-      return true
-    }
-
-    if (form.id === 'guardProposeForm') {
-      const targetId = form.dataset.target
-      const fd = new FormData(form)
-      const method = String(fd.get('method') || 'none')
-      let point = String(fd.get('point') || '')
-      if (method === 'meet' && !['gate', 'library'].includes(point)) point = 'gate'
-      if (method === 'locker' && !['A', 'B'].includes(point)) point = 'A'
-      if (method === 'none') point = ''
-      const terms = {
-        amount: Number(fd.get('amount') || 0),
-        method,
-        time: method === 'none' ? '' : String(fd.get('time') || '12:20'),
-        point,
-        building: fd.get('building') === 'on'
-      }
-      const submitBtn = form.querySelector('[type="submit"]')
-      form.dataset.sending = '1'
-      if (submitBtn) submitBtn.disabled = true
-      try {
-        const res = await guardPost('propose', { target: targetId, terms })
-        if (token !== getAuthToken()) return true
-        tip('提议已发送，等待对方主人逐项决定（3 分钟内有效）')
-        checkSession()
-        if (res.approval?.status === 'pending') {
-          if (!watched.has(targetId)) watched.set(targetId, new Set())
-          watched.get(targetId).add(res.approval.id)
-        }
-        if (token === getAuthToken()) await refreshPeer(targetId)
-      } catch (err) {
-        tip(err.message)
       } finally {
         delete form.dataset.sending
         if (submitBtn && form.isConnected) submitBtn.disabled = !!$('guardAskForm')?.elements.text.disabled
@@ -1147,7 +1201,7 @@
     },
 
     onSubmit(ev) {
-      if (ev.target && ['guardAskForm', 'guardProposeForm'].includes(ev.target.id)) {
+      if (ev.target && ev.target.id === 'guardAskForm') {
         void handleSubmit(ev)
         return true
       }

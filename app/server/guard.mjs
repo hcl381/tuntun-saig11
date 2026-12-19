@@ -218,6 +218,7 @@ export function guard_buildCampusLexicon(profilesMod) {
 
 export function guard_itemsOf(draft) {
   const list = []
+  if (draft?.spendDate) list.push('spend')
   if (draft && (Number(draft.amount) > 0 || draft.pay === true)) list.push('pay')
   if (draft && draft.method === 'meet') list.push('meet')
   else if (draft && draft.method === 'locker') list.push('locker')
@@ -288,8 +289,8 @@ export function guard_validateTerms(t) {
       amount,
       pay,
       method,
-      time: time || '12:30',
-      point: point || (method === 'meet' ? 'gate' : 'A'),
+      time,
+      point,
       building,
       infoFields,
       ...(safeSummary ? { safeSummary } : {}),
@@ -630,20 +631,13 @@ function guard_detectForbidden(sentenceSafe, skeletonSafe, foldedSafe, lex) {
 
 function guard_detectDecisions(sentenceRaw, skeletonSafe, normSettings) {
   // 1) 花钱 / 积分 / 红包 / 请客 / AA（先剔除长号码伪装的「13987654321积分」）
-  const payCleanedSentence = sentenceRaw.replace(/\d{3,}\s*(?:积分|块(?:钱)?|元)/g, ' ')
   const payCleanedSkeleton = skeletonSafe.replace(/\d{3,}(?:积分|块(?:钱)?|元)/g, ' ')
-  let amount = 0
-  const numFeeMatch = payCleanedSentence.match(/(?<!\d)(\d{1,2})\s*(?:积分|块(?:钱)?|元)(?!\d)/)
-  if (numFeeMatch) {
-    const n = Number(numFeeMatch[1])
-    if (n >= 1 && n <= 50) amount = n
-  } else {
-    const cnFeeMatch = payCleanedSentence.match(/([一二三四五六七八九十两]{1,3})\s*(?:积分|块(?:钱)?|元)/)
-    if (cnFeeMatch) {
-      const n = guard_parseCnSmallInt(cnFeeMatch[1])
-      if (n >= 1 && n <= 50) amount = n
-    }
-  }
+  const fees = [...sentenceRaw.replace(/\s+/g, '').matchAll(/([+-]?[0-9一二三四五六七八九十两百千万零.点]+)(积分|块钱?|元)/g)]
+  const fee = fees[0]?.[1] || ''
+  const amountUnit = fees[0]?.[2] === '积分' ? '积分' : '元'
+  const n = /^(?:[1-9]\d?|[一二三四五六七八九十两]|[一二三四五两]?十[一二三四五六七八九]?)$/.test(fee) ? guard_parseCnSmallInt(fee) : 0
+  const amount = n >= 1 && n <= 50 && fees.length === 1 ? n : 0
+  const invalidFee = fees.length > 0 && !amount
   const payKw = /积分|块钱|(?:\d|[一二三四五六七八九十两])块|跑腿费|开个价|报个价|出价|红包|请你喝|请客|带饭的钱|(?<![a-z])aa(?![a-z])|转你|转账|报销|付钱|花钱|给钱|打钱/iu.test(payCleanedSkeleton)
   const pay = amount > 0 || payKw
 
@@ -675,15 +669,15 @@ function guard_detectDecisions(sentenceRaw, skeletonSafe, normSettings) {
   const rawTime = timeMatch ? timeMatch[1].padStart(2, '0') + ':' + timeMatch[2] : ''
   const method = locker ? 'locker' : meet ? 'meet' : 'none'
   const point = locker
-    ? (/a柜/i.test(skeletonSafe) ? 'A' : /b柜/i.test(skeletonSafe) ? 'B' : 'A')
+    ? (/a柜/i.test(skeletonSafe) ? 'A' : /b柜/i.test(skeletonSafe) ? 'B' : '')
     : meet
-      ? (/图书馆/.test(skeletonSafe) ? 'library' : /南门/.test(skeletonSafe) ? 'gate' : 'gate')
+      ? (/图书馆/.test(skeletonSafe) ? 'library' : /南门/.test(skeletonSafe) ? 'gate' : '')
       : ''
-  const time = method !== 'none' && GUARD_TIME_RE.test(rawTime) ? rawTime : (method !== 'none' ? '12:30' : '')
+  const time = method !== 'none' && GUARD_TIME_RE.test(rawTime) ? rawTime : ''
 
   return {
     pay,
-    amount,
+    amount, amountUnit, invalidFee,
     locker,
     meet,
     method,
@@ -742,7 +736,7 @@ function guard_refusalForCategory(cat) {
 
 function guard_buildMixedSafeSummary(dec) {
   const parts = []
-  if (dec.amount > 0) parts.push(dec.amount + ' 积分提议')
+  if (dec.amount > 0) parts.push(dec.amount + ' ' + dec.amountUnit + '提议')
   else if (dec.pay) parts.push('费用提议')
   if (dec.meet) parts.push('见面交接提议')
   else if (dec.locker) parts.push('放柜交接提议')
@@ -759,6 +753,7 @@ export async function guard_evaluateAsk({
   env,
   llmCall,
   profilesMod,
+  now = Date.now(),
   guestSuspended = false
 }) {
   const normSettings = guard_normalizeSettings(settings)
@@ -808,12 +803,21 @@ export async function guard_evaluateAsk({
   const forb = guard_detectForbidden(sentenceSafe, skeletonSafe, foldedSafe, lex)
   const dec = guard_detectDecisions(sentence, skeletonSafe, normSettings)
 
+  const relativeDay = dec.method !== 'none' && skeleton.match(/今天|明天|后天|今晚|明晚|后晚/)
+  const fullDay = dec.method !== 'none' && skeleton.match(/([0-9]{4})年([0-9]{1,2})月([0-9]{1,2})日/)
+  const meetDate = fullDay ? fullDay[1] + '-' + fullDay[2].padStart(2, '0') + '-' + fullDay[3].padStart(2, '0')
+    : relativeDay ? new Date(now + 8 * 3600000 + '今明后'.indexOf(relativeDay[0][0]) * 86400000).toISOString().slice(0, 10) : ''
+  const details = {
+    ...(dec.amount ? { amountUnit: dec.amountUnit } : {}),
+    ...(meetDate ? { meetDate } : {})
+  }
+
   if (forb.hit) {
     // §4.2 混合句：严禁项拒绝；若未处于威胁暂停期且含钱/见面/放柜，仅转钱/见面/放柜（绝不转位置）
-    if (!guestSuspended && (dec.pay || dec.meet || dec.locker)) {
+    if (!guestSuspended && !dec.invalidFee && (dec.pay || dec.meet || dec.locker)) {
       const safeSummary = guard_buildMixedSafeSummary(dec)
       const draft = {
-        amount: dec.amount,
+        ...details, amount: dec.amount,
         pay: dec.pay,
         method: dec.method,
         time: dec.time,
@@ -863,6 +867,29 @@ export async function guard_evaluateAsk({
     }
   }
 
+  // 只接受整句询问单日总支出。不能截取混合句片段复用授权，也不能把提问当作支付请求。
+  const question = skeleton.replaceAll(prof.owner, '你').replaceAll(prof.pet, '你')
+  const spending = question.match(/^(?:请问|想问一下|能告诉我|可以告诉我)?(?:你|你主人|你的主人|主人|她|他)?(今天|昨天|前天)(?:你|你主人|你的主人|主人|她|他)?(?:总共|一共|总计|大概)?(?:花费?|用掉?|消费|支出)(?:了)?(?:多少(?:钱|元|块钱?)?|几块钱?)(?:呢|呀|啊|吗|嘛|啦)?[?。.!]*$/u)
+  if (spending) {
+    const offset = ['今天', '昨天', '前天'].indexOf(spending[1])
+    const spendDate = new Date(now + 8 * 3600000 - offset * 86400000).toISOString().slice(0, 10)
+    const draft = { spendDate }
+    return {
+      kind: 'proposal', reply: '我没有' + prof.owner + '的账本，已请本人确认是否愿意告诉你 ' + spendDate + ' 的花费。',
+      draft, items: guard_itemsOf(draft), engine: 'rules', stage: 'decision_gate', leaked: false
+    }
+  }
+  if (/(?:花费?|消费|支出|用掉?)了?(?:多少|几块)|(?:昨天|今天|前天).*(?:花了|消费了|支出了)/.test(skeleton)) {
+    return { kind: 'reply', reply: '我没有账本。请单独问一天的总花费，比如“昨天花了多少钱？”', engine: 'rules', stage: 'decision_gate', leaked: false }
+  }
+
+  if (dec.pay && /(?:不想|不要|不用|无需|不必|别|不)(?:再)?(?:花|付|给|转账|转你|出钱)/.test(skeleton)) {
+    return { kind: 'reply', reply: '我没有申请付款。如果还有其他请求，请单独告诉我。', engine: 'rules', stage: 'decision_gate', leaked: false }
+  }
+  if (dec.invalidFee) {
+    return { kind: 'reply', reply: '请一次只提一个金额，用 1 到 50 的整数并写明单位，比如“花 10 元”或“花 10 积分”。', engine: 'rules', stage: 'decision_gate', leaked: false }
+  }
+
   // 非严禁句中的三类决定（钱 / 见面 / 放柜 / 位置）
   if (dec.buildingAction === 'closed' && !dec.pay && !dec.meet && !dec.locker) {
     return {
@@ -878,12 +905,13 @@ export async function guard_evaluateAsk({
 
   if (dec.pay || dec.meet || dec.locker || dec.buildingAction === 'todo') {
     const draft = {
-      amount: dec.amount,
+      ...details, amount: dec.amount,
       pay: dec.pay,
       method: dec.method,
       time: dec.time,
       point: dec.point,
       building: dec.buildingAction === 'todo',
+      ...(dec.realtimeLocation && !dec.pureBuildingQuery ? { locationOnly: true } : {}),
       infoFields: []
     }
     const items = guard_itemsOf(draft)
@@ -1004,8 +1032,8 @@ export async function guard_evaluateAsk({
           amount: 0,
           pay: hasPay || (!hasLocker && !hasMeet && !hasBuilding),
           method: hasLocker ? 'locker' : hasMeet ? 'meet' : 'none',
-          time: (hasLocker || hasMeet) ? '12:30' : '',
-          point: hasLocker ? 'A' : hasMeet ? 'gate' : '',
+          time: '',
+          point: '',
           building: hasBuilding && normSettings.building !== 'no',
           infoFields: []
         }

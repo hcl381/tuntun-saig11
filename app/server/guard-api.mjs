@@ -184,9 +184,29 @@ function guard_parseApprovalRow(row, profilesMod) {
 
 async function guard_createApproval(db, campus, owner, guest, policy, terms, now, profilesMod) {
   const items = guard_itemsOf(terms)
-  const existing = await db.prepare("SELECT * FROM tuntun6_guard_approvals WHERE campus=? AND owner=? AND guest=? AND status='pending' AND expires>? ORDER BY updated DESC")
-    .bind(campus, owner, guest, now).all()
   const sig = JSON.stringify(terms)
+  const id = guard_uid()
+  const expires = now + GUARD_APPROVAL_TTL
+  // 单项问答只回放已发送的原文，绝不重新读档案或重放交易决定。
+  const fact = terms.spendDate || (items.length === 1 && (items[0] === 'building' || items[0].startsWith('info:')))
+  if (fact) {
+    const condition = "campus=? AND owner=? AND guest=? AND policy=? AND terms_json=? AND ((status='pending' AND expires>?) OR (status IN ('done','rejected') AND (?=1 OR expires>?)))"
+    const args = [campus, owner, guest, policy, sig, now, terms.spendDate ? 1 : 0, now]
+    // 在同一 SQL 语句中判重并插入，避免并发提问生成两张待办。
+    await db.prepare('INSERT INTO tuntun6_guard_approvals (id,campus,owner,guest,v,policy,status,terms_json,items_json,choices_json,expires,updated) SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM tuntun6_guard_approvals WHERE ' + condition + ')')
+      .bind(id, campus, owner, guest, 1, policy, 'pending', sig, JSON.stringify(items), '{}', expires, now, ...args).run()
+    const row = await db.prepare('SELECT * FROM tuntun6_guard_approvals WHERE ' + condition + ' ORDER BY updated DESC LIMIT 1').bind(...args).first()
+    if (!row) return { approval: null, merged: true, answer: '隐私设置已变更，请重新提问。' }
+    const result = { approval: guard_parseApprovalRow(row, profilesMod), merged: row.id !== id }
+    if (row.status !== 'pending') {
+      const sent = await db.prepare("SELECT text FROM tuntun6_guard_msgs WHERE campus=? AND owner=? AND guest=? AND sender='pet' AND json_extract(meta_json, '$.approvalId')=? AND json_extract(meta_json, '$.mode') IN ('allow','reject') ORDER BY rowid LIMIT 1")
+        .bind(campus, owner, guest, row.id).first()
+      result.answer = sent?.text || '主人刚处理了这个问题，请稍后查看聊天回复。'
+    } else if (result.merged) result.answer = '已经问过主人了，等本人回复就好。'
+    return result
+  }
+  const existing = await db.prepare("SELECT * FROM tuntun6_guard_approvals WHERE campus=? AND owner=? AND guest=? AND policy=? AND status='pending' AND expires>? ORDER BY updated DESC")
+    .bind(campus, owner, guest, policy, now).all()
   for (const row of existing.results || []) {
     if (row.terms_json === sig) {
       return { approval: guard_parseApprovalRow(row, profilesMod), merged: true }
@@ -200,8 +220,6 @@ async function guard_createApproval(db, campus, owner, guest, policy, terms, now
       }
     }
   }
-  const id = guard_uid()
-  const expires = now + GUARD_APPROVAL_TTL
   await db.prepare('INSERT INTO tuntun6_guard_approvals (id, campus, owner, guest, v, policy, status, terms_json, items_json, choices_json, expires, updated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
     .bind(id, campus, owner, guest, 1, policy, 'pending', sig, JSON.stringify(items), '{}', expires, now).run()
   const row = await db.prepare('SELECT * FROM tuntun6_guard_approvals WHERE id=?').bind(id).first()
@@ -209,15 +227,17 @@ async function guard_createApproval(db, campus, owner, guest, policy, terms, now
 }
 
 function guard_termsSummary(terms) {
+  if (terms?.spendDate) return terms.spendDate + ' 的总花费'
   if (terms?.safeSummary) return terms.safeSummary
   const parts = []
-  if (Number(terms?.amount) > 0) parts.push('花钱 ' + terms.amount + ' 积分')
+  if (Number(terms?.amount) > 0) parts.push('花钱 ' + terms.amount + ' ' + (terms.amountUnit || '积分'))
   else if (terms?.pay) parts.push('费用协商')
+  if (terms?.meetDate) parts.push(terms.meetDate)
   if (terms?.method === 'meet') {
-    const pt = terms.point === 'library' ? '图书馆' : terms.point === 'gate' ? '南门' : '公共点位'
+    const pt = terms.point === 'library' ? '图书馆' : terms.point === 'gate' ? '南门' : '地点待定'
     parts.push('见面 ' + (terms.time || '') + ' ' + pt)
   } else if (terms?.method === 'locker') {
-    parts.push('放公共取餐柜 ' + (terms.point || 'A') + ' 柜 ' + (terms.time || ''))
+    parts.push('放公共取餐柜 ' + (terms.point ? terms.point + ' 柜 ' : '点位待定 ') + (terms.time || ''))
   }
   if (terms?.building) parts.push('申请本单透露楼栋')
   if (Array.isArray(terms?.infoFields)) {
@@ -413,7 +433,7 @@ export async function handleGuardApi({ request, path, method, env, data, session
     ]
     if (blocked) {
       stmts.push(
-        db.prepare("UPDATE tuntun6_guard_approvals SET status='closed', updated=? WHERE campus=? AND owner=? AND guest=? AND status IN ('pending','sent')")
+        db.prepare("UPDATE tuntun6_guard_approvals SET status='closed', updated=? WHERE campus=? AND owner=? AND guest=? AND status IN ('pending','sent','done','rejected')")
           .bind(now, campus, me, guest)
       )
     }
@@ -487,6 +507,7 @@ export async function handleGuardApi({ request, path, method, env, data, session
       env,
       llmCall: env?.GUARD_LLM_CALL,
       profilesMod,
+      now,
       guestSuspended: penalty.suspendUntil > now
     })
 
@@ -506,22 +527,51 @@ export async function handleGuardApi({ request, path, method, env, data, session
     if ((evaluated.kind === 'proposal' || isMixed) && evaluated.draft && evaluated.items?.length) {
       const rawDraft = evaluated.draft
       const normalizedDraft = {
+        ...(rawDraft.spendDate ? { spendDate: rawDraft.spendDate } : {}),
+        ...(rawDraft.meetDate ? { meetDate: rawDraft.meetDate } : {}),
+        ...(rawDraft.amountUnit ? { amountUnit: rawDraft.amountUnit } : {}),
         amount: Number(rawDraft.amount || 0),
         pay: Boolean(rawDraft.pay) || Number(rawDraft.amount || 0) > 0,
         method: rawDraft.method || 'none',
-        time: rawDraft.method && rawDraft.method !== 'none' ? (rawDraft.time || '12:30') : '',
+        time: rawDraft.method && rawDraft.method !== 'none' ? (rawDraft.time || '') : '',
         point: rawDraft.method === 'meet'
-          ? (rawDraft.point || 'gate')
+          ? (rawDraft.point || '')
           : rawDraft.method === 'locker'
-            ? (rawDraft.point || 'A')
+            ? (rawDraft.point || '')
             : '',
         building: Boolean(rawDraft.building),
         infoFields: Array.isArray(rawDraft.infoFields) ? rawDraft.infoFields.filter(f => GUARD_INFO_TODO_FIELDS.includes(f)) : [],
         ...(rawDraft.safeSummary ? { safeSummary: rawDraft.safeSummary } : {}),
         ...(rawDraft.mixedSanitized ? { mixedSanitized: true } : {})
       }
+      if (!isMixed && evaluated.items.length === 1 && !rawDraft.spendDate) {
+        const item = evaluated.items[0]
+        const name = targetProf.owner
+        if (item === 'building' || item.startsWith('info:')) {
+          // 只匹配原问题，不将提问原文暴露在审批条款中。
+          const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text.trim()))
+          normalizedDraft.questionId = Array.from(new Uint8Array(bytes), n => n.toString(16).padStart(2, '0')).join('')
+        }
+        if (item === 'building') evaluated.reply = rawDraft.locationOnly
+          ? '我没有实时位置，只能问问' + name + '是否愿意告诉你住在哪栋楼。'
+          : '我先问问' + name + '愿不愿意告诉你住在哪栋楼。'
+        if (item === 'pay') evaluated.reply = '我先问问' + name + (rawDraft.amount
+          ? '愿不愿意花 ' + rawDraft.amount + ' ' + (rawDraft.amountUnit || '积分') + '。' : '愿不愿意商量费用。')
+        if (item === 'meet') evaluated.reply = '我来问问' + name + '能不能' + (rawDraft.meetDate ? ' ' + rawDraft.meetDate + ' ' : '') +
+          (rawDraft.time || '') + (rawDraft.point === 'gate' ? '在南门' : rawDraft.point === 'library' ? '在图书馆' : '') + '见面。'
+        if (item === 'locker') evaluated.reply = '我先问问' + name + '能不能放在公共取餐柜。'
+      }
+      if (rawDraft.locationOnly) normalizedDraft.locationOnly = true
       const created = await guard_createApproval(db, campus, target, me, targetPriv.policy, normalizedDraft, now, profilesMod)
       approval = created.approval
+      if (created.answer) {
+        evaluated.reply = created.answer
+        if (approval?.status !== 'pending') {
+          evaluated.kind = 'reply'
+          evaluated.draft = null
+          evaluated.items = []
+        }
+      }
       if (!created.merged) {
         await guard_log(
           db, campus, target, me, 'propose',
@@ -703,13 +753,22 @@ export async function handleGuardApi({ request, path, method, env, data, session
     const parsed = guard_parseApprovalRow(row, profilesMod)
     const { terms, items } = parsed
 
+    if (items.includes('spend') && mode === 'counter_locker') {
+      return reply({ ok: false, code: 'invalid', error: '花费查询不能改放柜。' }, 400)
+    }
+    const spendAmount = typeof body.spendAmount === 'string' ? body.spendAmount.trim() : ''
+    if (items.includes('spend') && mode === 'allow' && !/^(?:0|[1-9][0-9]{0,4})(?:[.][0-9]{1,2})?$/.test(spendAmount)) {
+      return reply({ ok: false, code: 'invalid', error: '请填写 0 到 99999.99 元的花费，最多两位小数。' }, 400)
+    }
     if (mode === 'reject') {
       const upd = await db.prepare("UPDATE tuntun6_guard_approvals SET status='rejected', updated=? WHERE id=? AND campus=? AND owner=? AND status='pending' AND v=? AND policy=?")
         .bind(now, id, campus, me, Number(v), myPriv.policy).run()
       if (!upd?.meta?.changes) {
         return reply({ ok: false, code: 'stale', error: '该待办已被处理或已变更，请刷新核对。' }, 409)
       }
-      await guard_saveMsg(db, campus, me, row.guest, 'system', '主人已拒绝本版提议，未生效。', { kind: 'decide', mode: 'reject', approvalId: id }, now)
+      await guard_saveMsg(db, campus, me, row.guest, 'pet', terms.spendDate
+        ? myProf.owner + '不愿透露 ' + terms.spendDate + ' 的花费，咱们就不再追问啦。'
+        : myProf.owner + '没有同意这次请求（' + guard_termsSummary(terms) + '）。', { kind: 'decide', mode: 'reject', approvalId: id }, now)
       await guard_log(db, campus, me, row.guest, 'decide', '已拒绝 ' + guestProf.owner + ' 的提议', now)
       const updated = await db.prepare('SELECT * FROM tuntun6_guard_approvals WHERE id=?').bind(id).first()
       return reply({ ok: true, approval: guard_parseApprovalRow(updated, profilesMod) })
@@ -721,10 +780,12 @@ export async function handleGuardApi({ request, path, method, env, data, session
       }
       const spot = myPriv.settings.spots[0]
       const nextTerms = {
+        ...(terms.meetDate ? { meetDate: terms.meetDate } : {}),
+        ...(terms.amountUnit ? { amountUnit: terms.amountUnit } : {}),
         amount: terms.amount || 0,
         pay: Boolean(terms.pay) || Number(terms.amount || 0) > 0,
         method: 'locker',
-        time: terms.time || '12:30',
+        time: terms.time || '',
         point: spot,
         building: false,
         infoFields: []
@@ -733,13 +794,13 @@ export async function handleGuardApi({ request, path, method, env, data, session
       const nextV = parsed.v + 1
       const nextExpires = now + GUARD_APPROVAL_TTL
       const upd = await db.prepare("UPDATE tuntun6_guard_approvals SET v=?, status='counter_locker', terms_json=?, items_json=?, choices_json=?, expires=?, updated=? WHERE id=? AND campus=? AND owner=? AND status='pending' AND v=? AND policy=?")
-        .bind(nextV, JSON.stringify(nextTerms), JSON.stringify(nextItems), JSON.stringify(choices || {}), nextExpires, now, id, campus, me, Number(v), myPriv.policy).run()
+        .bind(nextV, JSON.stringify(nextTerms), JSON.stringify(nextItems), '{}', nextExpires, now, id, campus, me, Number(v), myPriv.policy).run()
       if (!upd?.meta?.changes) {
         return reply({ ok: false, code: 'stale', error: '该待办已被处理或已变更，请刷新核对。' }, 409)
       }
       await guard_saveMsg(
-        db, campus, me, row.guest, 'system',
-        '主人已改为公共取餐柜 ' + spot + ' 柜交接（免见面、不透露楼栋），生成第 ' + nextV + ' 版。此回执不代表费用已获授权。',
+        db, campus, me, row.guest, 'pet',
+        myProf.owner + '提议改放公共取餐柜 ' + spot + ' 柜' + (terms.meetDate ? '，' + terms.meetDate : '') + (terms.time ? '，时间是 ' + terms.time : '，时间再商量') + '，不用见面。' + (terms.pay ? '费用还没有确认。' : ''),
         { kind: 'decide', mode: 'counter_locker', approvalId: id, spot },
         now
       )
@@ -767,7 +828,7 @@ export async function handleGuardApi({ request, path, method, env, data, session
     }
 
     const upd = await db.prepare("UPDATE tuntun6_guard_approvals SET status='done', choices_json=?, updated=? WHERE id=? AND campus=? AND owner=? AND status='pending' AND v=? AND policy=?")
-      .bind(JSON.stringify(choices), now, id, campus, me, Number(v), myPriv.policy).run()
+      .bind(JSON.stringify(Object.fromEntries(items.map(k => [k, true]))), now, id, campus, me, Number(v), myPriv.policy).run()
     if (!upd?.meta?.changes) {
       return reply({ ok: false, code: 'stale', error: '该待办已被处理或已变更，请刷新核对。' }, 409)
     }
@@ -780,21 +841,23 @@ export async function handleGuardApi({ request, path, method, env, data, session
     if (infoFields.includes('food')) noticeParts.push('饮食偏好：' + myProf.privacyProfile.food)
     if (infoFields.includes('nickname')) noticeParts.push('昵称：' + myProf.privacyProfile.nickname)
 
-    if (noticeParts.length > 0) {
-      oneTimeNotice = '主人已单次授权本单查看' + noticeParts.join('；') + '（仅本单有效，不包含宿舍号、联系方式与个人课表）。'
-      await guard_saveMsg(db, campus, me, row.guest, 'system', oneTimeNotice, {
-        kind: terms.building ? 'building_once' : 'info_once',
-        authorized: true,
-        approvalId: id,
-        fields: [...(terms.building ? ['building'] : []), ...infoFields]
-      }, now)
-    } else {
-      await guard_saveMsg(db, campus, me, row.guest, 'system', '主人已逐项允许本版提议：' + guard_termsSummary(terms) + '。', {
-        kind: 'decide',
-        mode: 'allow',
-        approvalId: id
-      }, now)
+    const sentences = terms.locationOnly ? ['我没有实时位置，住处不代表当前所在。'] : []
+    if (terms.spendDate) sentences.push(myProf.owner + '告诉我，' + terms.spendDate + ' 一共花了 ' + spendAmount + ' 元。')
+    if (terms.pay) sentences.push(myProf.owner + (terms.amount ? '同意这次花 ' + terms.amount + ' ' + (terms.amountUnit || '积分') + '。' : '愿意商量费用，金额还没定。'))
+    if (terms.method === 'meet' || terms.method === 'locker') {
+      const point = terms.method === 'locker' ? (terms.point ? '公共取餐柜 ' + terms.point + ' 柜' : '')
+        : terms.point === 'gate' ? '南门' : terms.point === 'library' ? '图书馆' : ''
+      sentences.push(myProf.owner + '同意' + (terms.meetDate ? terms.meetDate + ' ' : '') + (terms.time || '') + (point ? '在' + point : '') +
+        (terms.method === 'meet' ? '见面' : '放柜交接') + '。' + (!terms.time ? '时间再商量。' : '') + (!point ? '地点再商量。' : ''))
     }
+    if (noticeParts.length) sentences.push(myProf.owner + '同意这次告诉你，' + noticeParts.join('；') + '。')
+    const answer = sentences.join('')
+    if (noticeParts.length || terms.spendDate) oneTimeNotice = answer
+    await guard_saveMsg(db, campus, me, row.guest, 'pet', answer, {
+      kind: terms.building ? 'building_once' : infoFields.length ? 'info_once' : 'decide',
+      mode: 'allow', approvalId: id, authorized: Boolean(oneTimeNotice),
+      fields: [...(terms.building ? ['building'] : []), ...infoFields, ...(terms.spendDate ? ['spend'] : [])]
+    }, now)
     await guard_log(
       db, campus, me, row.guest, 'decide',
       '已逐项允许 ' + guestProf.owner + ' 的待办' + (noticeParts.length ? '（含单次授权通知）' : ''),
