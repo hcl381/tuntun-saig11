@@ -224,19 +224,84 @@
 }
 
 /* 14 · 信用规则及逐单复核，沿用档案抽屉和流水表 */
-.drawerbody [data-credit-rules] > div {line-height:1.65;margin:0 0 8px}
-[data-credit-rules] .demoCrit {align-items:start;line-height:1.6}
-[data-credit-rules] .demoLink {white-space:nowrap}
-.drawerbody [data-c14] {border:0}
-.drawerbody [data-c14] summary {padding:7px 0;line-height:1.65}
-.drawerbody [data-c14] summary small {margin-left:0;color:var(--ink);text-wrap:balance}
-[data-c14] summary strong {color:var(--blue)}
-#creditEvidence .extMuted span {white-space:nowrap}
-#creditEvidence > .extMuted {margin-bottom:6px}
-[data-c14] .demoLink {margin-left:auto;white-space:nowrap}
-[data-c14] .formulaBox {margin-bottom:8px;overflow-wrap:anywhere}
-[data-c14] .ledgerTable :is(td,th) {padding:6px 3px}
-[data-c14] .ledgerTable td:first-child:not([colspan]) {white-space:nowrap}
-[data-c14] td[colspan] .badge,#creditDemo .badge {white-space:normal;line-height:1.6}
-[data-c14] .ledgerTable td:last-child {text-align:center}
-#creditVerdict {margin:8px 0;line-height:1.6}
+#drawer .head:has(.setPet){padding-bottom:10px;border:0;gap:10px}
+#drawer .head .setPet{width:auto;height:auto;margin-left:auto;background:var(--soft);color:var(--blue);font-size:13px;font-weight:600;gap:5px;padding:5px 10px;border-radius:9px}
+#drawer .head .setPet:hover{background:var(--tint)}
+#drawer .prefTabs{flex:none;margin-bottom:0}
+#drawer .prefTabs button{font-size:13px;min-height:34px}
+#drawer .prefTabs .badge{padding:0 6px}
+.c14Row,#creditRulesTitle,.c14Chips{display:flex;align-items:center;gap:8px}
+.c14Row button{margin-left:auto;flex:none}
+.c14Row .demoLink:hover,[data-c14] summary:hover .demoLink{background:var(--tint);border-color:transparent;color:var(--blue)}
+.c14Alert,#creditVerdict{background:var(--bad-bg);color:var(--bad-ink);border:1px solid color-mix(in srgb,var(--bad-ink) 22%,transparent);border-radius:13px;padding:8px 10px;font-size:12px;line-height:1.6;margin-top:12px;gap:5px}
+.c14Alert span{display:inline-block}
+.c14Alert{min-height:42px}
+.drawerbody article.highlight:has([data-c14]){background:var(--soft);border-radius:13px;box-shadow:none;outline:1px solid var(--tint);outline-offset:-1px}
+.c14Chips .extMuted{flex-basis:100%}
+:is(.c14Alert,#creditVerdict) .demoLink{color:inherit;background:transparent;border:0;padding:2px 0 2px 4px;font-weight:600}
+:is(.c14Alert,#creditVerdict) .demoLink:hover{color:inherit;background:transparent;text-decoration:underline}
+#creditEvidence .statGrid{margin-block:14px}
+.c14EvidenceCard{display:grid;gap:6px;line-height:1.65;font-size:13px;margin-bottom:10px}
+.c14Chips{gap:5px;flex-wrap:wrap}
+.c14Chip{display:inline-flex;flex:1;justify-content:center;gap:4px;align-items:center;background:var(--soft);border-radius:7px;padding:2px 3px;font-size:12px;white-space:nowrap}
+.drawerbody [data-c14]{border:0}
+.drawerbody [data-c14] summary{padding:7px 0;line-height:1.65}
+.drawerbody [data-c14] summary::before{display:none}
+.drawerbody [data-c14] summary small{margin-left:0;color:var(--ink);text-wrap:balance}
+[data-c14] summary strong,[data-c14] .statCard:last-child b{color:var(--blue)}
+[data-c14] .demoLink{margin-left:auto;white-space:nowrap}
+[data-c14][open] summary .demoLink span:first-child,[data-c14]:not([open]) summary .demoLink span:last-child{display:none}
+[data-c14] .statCard,#creditEvidence .statCard{padding:10px 3px;font-variant-numeric:tabular-nums}
+[data-c14] .statCard:last-child{background:var(--soft);border-color:var(--tint)}
+.drawerbody :is([data-c14],#creditEvidence) .statCard small{font-size:12px;line-height:20px}
+[data-c14] .infoBtn{color:var(--blue);margin-left:2px}
+.c14FormulaPop{width:min(390px,100vw - 24px);max-width:none;line-height:1.7;overflow:auto;overscroll-behavior:contain}
+.c14Info.pinned .c14FormulaPop{pointer-events:auto;user-select:text;cursor:text}
+[data-c14] .ledgerTable :is(td,th){padding:6px 3px}
+[data-c14] .ledgerTable td:first-child:not([colspan]){white-space:nowrap}
+[data-c14] td[colspan] .badge,#creditDemo .badge{white-space:normal;line-height:1.6}
+[data-c14] .ledgerTable td:last-child{text-align:center}
+#creditVerdict{border:0;border-radius:9px;margin:8px 0;gap:8px}
+#creditVerdict.badge-ok{background:var(--ok-bg);color:var(--ok-ink)}
+#creditVerdict.badge-warn{background:var(--warn-bg);color:var(--warn-ink)}
+
+#creditRulesDialog{width:min(620px,100vw - 32px);max-height:86dvh;border-radius:21px;margin:auto;overflow:hidden}
+#creditRulesDialog[open]{display:flex;flex-direction:column}
+#creditRulesDialog :is(header,footer){width:100%;padding:14px 22px;margin:0;flex:none}
+#creditRulesTitle{font-size:17px}
+#creditRulesDialog header .extMuted{margin-top:4px;text-wrap:balance}
+#creditRulesTitle svg{color:var(--blue)}
+#creditRulesDialog header button{background:var(--soft);color:var(--muted);width:34px;height:34px;border-radius:50%}
+#creditRulesDialog header button:hover{color:var(--blue);background:var(--tint)}
+#creditRulesDialog footer{border-top:1px solid var(--line);font-size:14px}
+#creditRulesDialog footer span{text-wrap:balance}
+#creditRulesDialog footer button{border-radius:9px}
+.c14RulesBody{padding:14px 22px 18px;overflow:auto;overscroll-behavior:contain;font-size:13px;line-height:1.65}
+.c14RulesBody .formulaBox{margin:0;background:var(--soft);border-color:var(--tint);padding:12px 14px}
+.c14RulesBody .formulaBox strong{color:var(--blue);font-size:14px}
+.c14RulesBody .formulaBox div{margin-top:4px}
+.c14RulesBody h3{margin:16px 0 4px;font-size:15px}
+.c14RulesBody ol{padding:0;list-style:none;display:grid;gap:8px;margin-top:8px}
+.c14RulesBody li{display:grid;grid-template-columns:22px 1fr;gap:9px;align-items:start;color:var(--ink)}
+.c14RulesBody li::after{display:none}
+.c14RulesBody li b{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;font-size:12px;background:var(--tint);color:var(--blue)}
+.c14RulesGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.c14RulesGrid .demoSection{margin:0;padding:10px}
+.c14RulesGrid .badge{margin-bottom:6px}
+@media(max-width:579px){
+ .c14RulesGrid{grid-template-columns:1fr}
+ #creditRulesDialog :is(header,footer),.c14RulesBody{padding-inline:16px}
+}
+@media(max-width:440px){
+ #drawer .head:has(.setPet){padding-inline:15px;gap:6px}
+ #drawer .head:has(.setPet) h2{font-size:16px}
+ .c14Alert span{display:block}
+ [data-c14] .statGrid,#creditEvidence .statGrid{gap:5px}
+ [data-c14] .statCard small{text-wrap:pretty}
+ #creditRulesDialog header .extMuted span{display:block}
+ #creditRulesDialog header .extMuted i{display:none}
+ [data-c14] .ledgerTable :is(td,th){padding-inline:1px}
+ [data-c14] .ledgerTable :is(.badge,.srcTag){padding-inline:4px}
+ .c14EvidenceCard{padding-inline:9px}
+ .c14EvidenceCard .c14Row{gap:4px}
+}
