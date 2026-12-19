@@ -1,0 +1,112 @@
+[hidden]{display:none!important}
+.entry{background:linear-gradient(138deg,#e5f3ff 0,#f1f8ff 48%,#e9f6ff 100%)}
+.entry .bar,.entry footer,.entry #landing{width:min(1120px,93%)}
+.entry .brand span{margin-left:5px}.entryTag{color:#516a8a}
+.entry .loginGrid{display:grid;grid-template-columns:1.12fr 1fr;align-items:center;gap:6%;min-height:calc(100dvh - 145px);padding:30px 0}
+.intro .campus{display:block;max-width:100%;width:535px;height:auto;margin:18px auto 0}
+.introText{padding-left:16px}
+.intro strong{font-size:15px;color:var(--blue);letter-spacing:2px}
+.intro h1{font-size:clamp(33px,3.1vw,45px);letter-spacing:1px;color:#153761;line-height:1.45;margin:10px 0 12px}
+.intro p{font-size:17px;color:#527293;line-height:1.85}
+.loginCard{padding:30px 35px;box-shadow:0 24px 65px #38629914}
+.loginCard h2{font-size:25px}
+.loginCard p{margin-top:5px;color:#607797;font-size:14px}
+.entryProfiles,.creds,.inlineFields,.previewRow,.prefTitle,.statusChoices,.lineTitle,.approval,.steps,.risk,.when,.miniHead,.prefActions,.setPet,.availability,#followup,#delayForm,#customBusy,.skills{display:flex;align-items:center;gap:9px}
+.entryProfiles{margin:21px 0 17px}
+.entryPerson{display:grid;grid-template-columns:35px 1fr;column-gap:8px;row-gap:0;flex:1;text-align:left;background:#f7faff;border:1px solid #e4ecf8;padding:11px 10px;border-radius:13px}
+.entryPerson .avatar{grid-row:1/3;width:35px;height:35px}
+.entryPerson b{font-size:15px}.entryPerson small{font-size:12px}
+.entryPerson[aria-pressed=true],.entryPerson:hover{border-color:#4796fa;background:#edf6ff;color:#136dd7}
+.entry label,.prefSection,.prefSection label,#customBusy label{display:block;font-weight:550;font-size:13px;color:#385676}
+.entry label small{font-weight:400;margin-left:6px}
+.entry .field,.creds{margin-top:13px}.creds>*{flex:1;min-width:0}
+.entry input,.entry select,#prefs :is(input:not([type=checkbox]),textarea,select),#customBusy input,#followup input,#delayForm input,#station #dock .reason{font:inherit;color:var(--ink);background:#fff;width:100%;height:auto;min-width:0;padding:9px 11px;border-radius:9px;border:1px solid #d5e2ef;font-size:14px;font-weight:400}
+.entry input,.entry select,#customBusy input{display:block;margin-top:5px;padding:10px 12px}
+.entry input::placeholder,textarea::placeholder,input::placeholder{color:#879bb4}
+.entry .primary{width:100%;height:45px;font-size:16px}
+.entry #loginError{color:#b44130;font-size:13px;min-height:21px}
+.entry .entryTip{font-size:12px;text-align:center;margin-top:14px}.loadLogin{padding:16vh 0;text-align:center;color:#4d6681}
+.campusApp .bar:has(#modes:not(:empty)) #presence{gap:9px;color:#7185a2;font-size:12px;left:54px}
+.availability{gap:4px;font-size:12px;padding:2px 6px;color:#047962;background:#dff8ef}
+.availability:before{content:"";width:6px;height:6px;background:currentColor;border-radius:100%}
+.availability svg{transform:rotate(90deg)}.availability.busy{color:#a35c10;background:#fff1dc}.availability.paused{color:#536786;background:#e6edf6}
+.marker.here.busy:not([aria-pressed=true]){color:#8e510d;border-color:#f2b562;background:#fff5e7}
+.marker.here.busy:before{background:#ee9c42}.marker.here.paused:not([aria-pressed=true]){color:#7d6182;border-color:#cbb9df;background:#f8f4ff}.marker.here.paused:before{background:#ad84be}
+.mapTitle .setPet{margin-left:auto;background:var(--soft);color:var(--blue);font-weight:600;gap:5px;padding:6px 11px}
+.softLink{color:var(--blue);font-size:12px;padding-inline:0}
+#statusPicker,#prefs{margin:auto;border-radius:18px;width:min(94vw,415px);max-height:94dvh}
+#statusPicker{padding:22px}
+#statusPicker p,.prefChat p{margin:6px 0;color:#627b99;font-size:13px}
+.statusChoices{display:grid;grid-template-columns:1fr 1fr;margin:17px 0}
+.statusChoices button{padding:10px}.miniHead,.lineTitle,.prefTitle,.previewRow{justify-content:space-between}
+.miniHead h2{font-size:18px}.miniHead>button{background:#f1f5fc;border-radius:50%}
+#customBusy{align-items:end;border-top:1px solid var(--line);padding-top:16px}
+#customBusy label{flex:1;min-width:0}
+#prefs{margin:0 0 0 auto;height:100dvh;max-height:100dvh;max-width:100vw;width:min(500px,100vw);border-radius:0}
+#prefsForm{display:flex;height:100%;flex-direction:column}
+#prefsForm .miniHead{padding:15px 22px;border-bottom:1px solid var(--line)}
+.prefsBody{flex:1;padding:18px 22px;overflow:auto;min-height:0}
+.prefChat{padding:14px;background:var(--soft);border:1px solid var(--line);border-radius:13px}
+.prefTitle{font-weight:650;color:#25476e;font-size:14px}
+.prefChat .prefTitle{justify-content:start;color:var(--blue)}
+#prefs textarea{resize:vertical}
+#prefsForm[aria-busy] .prefActions,#prefsForm[aria-busy] .prefsBody,#statusPicker[aria-busy]{pointer-events:none;opacity:.72}
+.previewRow{font-size:12px;color:#6c829d;margin-top:6px}
+.previewRow button,.prefTitle button{font-size:13px;color:var(--blue);padding:5px 10px;background:white}
+#prefPreview:not(:empty){font-size:13px;color:var(--blue);margin-top:10px}
+.prefSection{padding:13px 0;border-bottom:1px solid var(--line)}
+.inlineFields,.skills,.slotLine,.prefSection textarea,.limits input{margin-top:8px}
+.slotLine{display:grid;grid-template-columns:1fr 1fr auto 1fr 25px;gap:5px;align-items:center}
+#prefs .slotLine :is(input:not([type=checkbox]),select){padding:6px 4px;font-size:13px}
+.slotLine.exception{grid-template-columns:1fr auto 1fr 24px}.exception input[type=date],.exception select{grid-column:span 2}
+#prefs .inlineFields select{max-width:135px}
+.skills{flex-wrap:wrap}.skills label{display:flex;align-items:center;gap:4px;font-weight:500}
+input[type=checkbox]{accent-color:var(--blue);width:15px;height:15px;margin:0}
+.limits{display:grid;grid-template-columns:1.3fr 1fr 1.1fr;gap:10px}
+.prefActions{justify-content:flex-end;border-top:1px solid var(--line);padding:15px 22px}
+#station #offer .grid input,#station #offer .reason{width:100%}
+#station #dock .grid{margin:8px 0}
+#station #dock .reason{padding:7px 9px}
+#station #dock .terms,#station #dock p{font-size:13px;line-height:1.55;margin:6px 0}
+#station #dock h3 small{margin-left:auto}
+.when,.approval,.steps,.risk{font-size:12px;line-height:1.6;gap:5px;color:#506f91;margin:6px 0;flex-wrap:wrap}
+.when b,.approval{color:var(--blue)}
+.risk{background:#fff4df;color:#86571b;padding:6px 10px;border-radius:7px}
+#followup{margin-bottom:9px}
+#followup input,#delayForm input{padding:7px 10px;font-size:13px;flex:1}
+#followup button,#delayForm button{font-size:13px;padding:7px 11px}
+#station .offerCard .actions{margin-top:6px}
+#station .offerCard .candidate{margin-top:8px;padding-top:8px}
+#station .offerCard .fee{margin-left:auto}
+#station .offerCard .waiting{margin-left:5px}
+.steps{justify-content:space-around;color:#7690aa}.steps>*{flex:1;background:#edf2f8;border-radius:6px;padding:5px;text-align:center}.steps b,.steps .ok{background:var(--tint);color:var(--blue)}
+#station #dock .actions{flex-wrap:wrap;gap:7px;margin-top:8px}
+#station #dock .actions button{font-size:13px}
+.campusApp #dock{max-height:72%}
+.campusApp #stream{min-height:64px}
+@media(max-width:960px){
+ .entry .loginGrid{gap:20px;grid-template-columns:.9fr 1.1fr}
+ .loginCard{padding:24px}.entryPerson{display:flex;flex-wrap:wrap;padding:7px 5px}.entryPerson small{display:none}
+ .intro h1{font-size:30px}
+ .campusApp .mapTitle .setPet{font-size:12px;padding:4px 9px}
+}
+@media(max-width:740px){
+ .entry .intro{display:none}.entry .loginGrid{display:block;max-width:460px;margin:auto;padding:18px 0;min-height:0}
+ .entry .bar{height:57px;padding:0}.entryTag{font-size:12px}.loginCard{padding:20px}
+ .entry .brand span{display:none}
+ .entryPerson .avatar{width:29px;height:29px}.entryPerson b{font-size:13px}
+ .campusApp .bar:has(#modes:not(:empty)) #presence{left:auto;font-size:11px;gap:4px}
+ .availability{font-size:11px;padding:2px 4px}
+ .mapTitle .setPet svg{display:none}
+ .campusApp #station .chat:has(#orderBar:not([hidden])){min-height:495px}
+ #station .chat:has(#orderBar:not([hidden])) #dock .actions{position:static}
+ .campusApp #station .chat #dock{max-height:75%}
+ .prefsBody{padding:15px}.limits label{font-size:12px}
+}
+@media(max-width:386px){.campusApp #presence>span{display:none}.mapTitle .setPet{padding:3px}.mapTitle small{font-size:11px}.campusApp .mapTitle h2{font-size:14px}}
+
+
+#prefTurns{max-height:124px;overflow:auto;font-size:13px;color:var(--blue);overflow-wrap:anywhere}
+#prefTurns>div{margin:7px 0 11px}
+#prefTurns p{padding:6px 9px;background:white;border-radius:7px;width:fit-content;margin-left:auto;color:var(--ink)}
+.prefNote{font-size:12px;line-height:1.6;color:#637990;margin-top:10px}

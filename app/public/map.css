@@ -1,0 +1,124 @@
+#station main{grid-template-columns:minmax(0,1.28fr) minmax(0,1fr);height:clamp(580px,calc(100dvh - 148px),880px);gap:17px}
+#mapHost{min-height:0;min-width:0}
+#mapPanel{display:flex;flex-direction:column;height:100%}
+.mapTitle,.mapDetail>div{display:flex;align-items:center;gap:8px}
+.mapTitle{padding:0 var(--pad);min-height:60px}
+.mapTitle .subtle{padding:4px 12px;color:var(--blue)}
+.mapTitle small{font-size:13px}
+.mapSpace{position:relative;isolation:isolate;overflow:hidden;flex:1;min-height:230px;background:#e5f5e8;container-type:inline-size}
+.baseMap{position:absolute;inset:0;width:100%;height:100%}
+.placeMark,.marker{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;line-height:1.4}
+.placeMark{font-size:clamp(11px,2.2cqw,15px);padding:0 3px;background:#fffaf0df;border-radius:4px;color:#664c36;font-weight:650}
+.placeMark.take,.placeMark.give{color:white;background:#d26410;border:1px solid #fff;border-radius:7px;padding:1px 4px}
+.placeMark.give{background:#1766cf}
+.marker{padding:3px 7px;gap:5px;font-size:clamp(11px,2cqw,14px);font-weight:600;background:white;color:#46647c;box-shadow:0 1px 5px #17394329;border:1px solid #d9e4e9;border-radius:20px}
+.marker:before{content:'';background:#abc0cb;border-radius:50%;width:7px;height:7px}
+.marker.here:before{background:#0abe87}.marker.here{color:#086859;border:1px solid #25bd97;background:#f5fffd}
+.marker[aria-pressed=true],.marker:hover{background:var(--blue);color:white;border-color:white;box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 22%,transparent)}
+.marker.best:not([aria-pressed=true]){box-shadow:0 0 0 3px #68bdfa9e;border-color:#1675ef}
+.mapDetail{padding:12px var(--pad);font-size:13px}
+.mapDetail p{margin-top:5px;color:#617793;overflow-wrap:anywhere}
+.mapDetail span{color:#566f86}
+.mapDetail strong{margin-left:auto;color:var(--blue)}
+.mapDetail b{white-space:nowrap}
+#largeMap{margin:auto;width:min(1120px,98vw);max-width:100%;height:min(890px,95dvh);max-height:98dvh;border-radius:20px}
+#largeMap .panel{border:0}
+#largeMap .mapSpace{min-height:350px}
+.extra{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:16px;color:#61778e;font-size:13px}
+.extra select{background:white;border:1px solid #dce6f0;padding:9px;border-radius:8px;font:inherit;color:#385570}
+.extra a{color:var(--blue);font-weight:600}
+#station .welcome{min-height:0;gap:13px}
+#station .welcome h1{font-size:clamp(19px,1.8vw,25px)}
+#station .welcome .avatar{width:72px;height:72px}
+#station .welcome p{font-size:14px}
+#station .welcome .quick{padding:10px 12px}
+#station .candidate{gap:6px}
+#station .candidate button{font-size:13px;padding:8px}
+#station .candidate .who{padding:0}
+#station .chatTop{min-height:60px}
+#station .grid{grid-template-columns:1fr 1fr 98px}
+#station .chatTop .label{margin-left:0}
+#station #stream{gap:11px}
+#station .msg p{padding:9px 12px}
+#station .mineLine div{max-width:95%}
+@media(max-width:1100px){#station main{grid-template-columns:1.08fr 1fr;gap:12px}.mapDetail strong{font-size:12px}}
+@media(max-width:920px){
+ #station main{display:flex;flex-direction:column;height:auto;min-height:0;gap:10px;margin-top:10px}
+ #mapHost{height:clamp(305px,47vw,405px);flex:none}
+ .mapTitle{min-height:40px}.mapTitle h2{font-size:15px}
+ .mapTitle .subtle{font-size:12px;padding:2px 9px}
+ .mapDetail{padding:7px 13px;font-size:12px}.mapDetail p{margin:3px 0 0;font-size:12px;line-height:1.4}
+ .mapDetail .avatar{display:none}
+ .mapDetail>div{gap:6px;flex-wrap:wrap}
+ #station .chat{height:clamp(385px,calc(100dvh - 48vw - 120px),540px)}
+ #station .chatTop{min-height:42px}
+ #station #explain{padding:6px 13px;line-height:1.5}
+ #station .panel{border-radius:15px}
+ #station .welcome .avatar,#station .welcome>p{display:none}
+ #station .welcome{gap:4px}
+ #station .welcome .quick{margin:3px 0 0;gap:7px;padding:6px 10px}
+ #station #stream{padding:9px 12px;gap:7px}
+ #station #dock{padding:9px 12px;max-height:76%}
+ #station #dock h3{font-size:14px}
+ #station .terms,#station #dock p{font-size:13px;margin:5px 0}
+ #station #compose{padding:7px 11px}
+ #station #compose textarea{height:38px;font-size:14px}
+ #station #compose .primary{padding:6px 16px}
+ #station .grid{gap:5px;margin:6px 0}
+ #station .grid input{padding:6px 7px;margin-top:2px}
+ #station .actions{margin-top:6px}
+ #station .candidate{margin-top:5px;padding-top:5px}
+ #station .candidate .avatar{display:none}
+ #station .msg{font-size:13px}
+ #station .msg p{padding:6px 9px;margin-top:2px}
+ #station .msg>div{max-width:90%}
+ #station .msg .avatar{width:24px;height:24px}
+ .mapSpace{min-height:0}
+ .marker{padding:1px 5px;gap:3px}
+ .marker:before{width:5px;height:5px}
+}
+@media(max-width:610px){
+ #mapHost{height:clamp(300px,74vw,376px)}
+ .mapTitle small{font-size:12px}
+ .mapTitle{padding:0 11px}
+ .mapDetail{padding:7px 10px}
+ .mapDetail strong{font-size:11px}
+ .marker{padding:1px 4px}.placeMark{font-size:10px;padding:0 2px}
+ .placeMark.take,.placeMark.give{padding:0 2px}
+ #station .chat{height:clamp(394px,calc(100dvh - 75vw - 128px),528px)}
+ #station .grid{grid-template-columns:1fr 1fr 80px}
+ #station .grid label{font-size:12px}
+ #station .grid input{font-size:13px}
+ #station .candidate .fee{font-size:12px}
+ #station .candidate button{font-size:12px;padding:7px}
+ .extra{gap:6px;font-size:12px}.extra select{padding:6px}
+}
+@media(max-width:380px){
+ .marker{padding:1px 3px;font-size:10px}
+ .marker:not(.here):before{display:none}
+ .mapDetail,.mapDetail p{font-size:11px}
+ #station .candidate{gap:3px}
+}
+.baseMap,.placeMark{pointer-events:none}
+.marker:hover,.marker:active{transform:translate(-50%,-50%)}
+@media(max-width:920px){
+ #station main{height:auto}
+ #mapHost{height:clamp(298px,44vw,386px)}
+ #station .chat{height:clamp(349px,calc(100dvh - 44vw - 118px),500px)}
+}
+@media(max-width:610px){
+ #mapHost{height:clamp(298px,70vw,360px)}
+ #station .chat{height:clamp(336px,calc(100dvh - clamp(298px,70vw,360px) - 122px),510px)}
+ .placeMark.take,.placeMark.give{margin-top:2px}
+ .marker{padding-block:0}
+}
+@media(max-width:920px){
+ .marker{padding-block:0}
+ .placeMark.take,.placeMark.give{margin-top:0;line-height:1.25;letter-spacing:-.3px}
+}
+@media(max-width:380px){
+ .placeMark.take,.placeMark.give{font-size:9.5px;padding-inline:1px}
+ .mapDetail strong{letter-spacing:-.3px}
+}
+.walkEstimate{color:var(--blue);margin-right:10px;font-weight:600}
+@media(max-width:610px){.mapDetail .walkEstimate{display:block}}
